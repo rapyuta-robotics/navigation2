@@ -18,6 +18,8 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "nav2_core/planner_exceptions.hpp"
+#include "nav2_costmap_2d/cost_values.hpp"
 #include "rclcpp/executors.hpp"
 #include "rclcpp/executors/single_threaded_executor.hpp"
 #include "rclcpp/parameter.hpp"
@@ -235,6 +237,63 @@ TEST(SmacTest, test_smac_se2)
   nodeSE2->cleanup();
   costmap_ros.reset();
   nodeSE2.reset();
+}
+
+TEST(SmacTest, test_smac_se2_request_tolerance)
+{
+  nav2::LifecycleNode::SharedPtr nodeSE2 =
+    std::make_shared<nav2::LifecycleNode>("SmacSE2ToleranceTest");
+  std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros =
+    std::make_shared<nav2_costmap_2d::Costmap2DROS>("global_costmap");
+  costmap_ros->on_configure(rclcpp_lifecycle::State());
+  nodeSE2->declare_parameter("test.tolerance", 0.0);
+  // the search runs on a downsampled costmap, the tolerance is converted to its resolution
+  nodeSE2->declare_parameter("test.downsample_costmap", true);
+  nodeSE2->declare_parameter("test.downsampling_factor", 2);
+  nodeSE2->configure();
+  nodeSE2->activate();
+
+  auto planner = std::make_unique<nav2_smac_planner::SmacPlannerHybrid>();
+  planner->configure(nodeSE2, "test", nullptr, costmap_ros);
+  planner->activate();
+
+  geometry_msgs::msg::PoseStamped start, goal;
+  start.pose.position.x = 0.5;
+  start.pose.position.y = 0.5;
+  start.pose.orientation.w = 1.0;
+  goal.pose.position.x = 2.5;
+  goal.pose.position.y = 0.5;
+  goal.pose.orientation.w = 1.0;
+  auto * costmap = costmap_ros->getCostmap();
+  unsigned int mx, my;
+  ASSERT_TRUE(costmap->worldToMap(goal.pose.position.x, goal.pose.position.y, mx, my));
+  // a lethal block, so every downsampled cell around the goal is lethal too
+  for (unsigned int i = mx - 2; i <= mx + 2; ++i) {
+    for (unsigned int j = my - 2; j <= my + 2; ++j) {
+      costmap->setCost(i, j, nav2_costmap_2d::LETHAL_OBSTACLE);
+    }
+  }
+  auto never = []() {return false;};
+
+  // the configured tolerance 0 cannot reach a lethal goal cell
+  EXPECT_THROW(planner->createPlan(start, goal, {}, never), nav2_core::GoalOccupied);
+
+  // the request tolerance reaches a free pose next to it, for this plan only
+  nav_msgs::msg::Path plan = planner->createPlan(start, goal, {}, never, 1.0);
+  ASSERT_FALSE(plan.poses.empty());
+  EXPECT_LE(
+    std::hypot(
+      plan.poses.back().pose.position.x - goal.pose.position.x,
+      plan.poses.back().pose.position.y - goal.pose.position.y), 1.0);
+  EXPECT_THROW(planner->createPlan(start, goal, {}, never), nav2_core::GoalOccupied);
+  EXPECT_EQ(nodeSE2->get_parameter("test.tolerance").as_double(), 0.0);
+
+  planner->deactivate();
+  planner->cleanup();
+  planner.reset();
+  costmap_ros->on_cleanup(rclcpp_lifecycle::State());
+  nodeSE2->deactivate();
+  nodeSE2->cleanup();
 }
 
 TEST(SmacTest, test_smac_se2_reconfigure)
