@@ -539,6 +539,82 @@ TEST(RotationShimControllerTest, accelerationTests) {
   EXPECT_NEAR(cmd_vel.twist.angular.z, -std::sqrt(2 * 0.5 * M_PI / 4), 1e-4);
 }
 
+TEST(RotationShimControllerTest, minAngularVelocityTests) {
+  auto node = std::make_shared<nav2::LifecycleNode>("ShimControllerTest");
+  std::string name = "PathFollower";
+  auto tf = nav2::create_transform_buffer(node);
+  auto listener = nav2::create_transform_listener(*tf, node, true);
+  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
+  rclcpp_lifecycle::State state;
+  costmap->on_configure(state);
+  auto tf_broadcaster = nav2::create_transform_broadcaster(node);
+
+  geometry_msgs::msg::TransformStamped transform;
+  transform.header.frame_id = "base_link";
+  transform.child_frame_id = "odom";
+  transform.transform.rotation.w = 1.0;
+  tf_broadcaster->sendTransform(transform);
+
+  node->declare_parameter(
+    "PathFollower.primary_controller.plugin",
+    std::string("nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"));
+  node->declare_parameter("controller_frequency", 20.0);
+  node->declare_parameter("PathFollower.rotate_to_goal_heading", true);
+  node->declare_parameter("PathFollower.max_angular_accel", 0.5);
+  node->declare_parameter("PathFollower.rotate_to_heading_min_angular_vel", 0.2);
+
+  auto controller = std::make_shared<RotationShimShim>();
+  controller->configure(node, name, tf, costmap);
+  controller->activate();
+  nav2_controller::FeasiblePathHandler path_handler;
+  path_handler.initialize(node, node->get_logger(), "path_handler", costmap, tf);
+
+  nav_msgs::msg::Path path;
+  path.header.frame_id = "base_link";
+  path.poses.resize(4);
+  path.poses[1].pose.position.x = 0.05;
+  path.poses[1].pose.position.y = 0.05;
+  path.poses[2].pose.position.x = 0.10;
+  path.poses[2].pose.position.y = 0.10;
+  path.poses[3].pose.position.x = 0.20;
+  path.poses[3].pose.position.y = 0.20;
+  path.poses[3].pose.orientation.z = -0.3826834;
+  path.poses[3].pose.orientation.w = 0.9238795;
+  path.poses[3].header.frame_id = "base_link";
+
+  geometry_msgs::msg::PoseStamped pose;
+  pose.header.frame_id = "base_link";
+  geometry_msgs::msg::Twist velocity;
+  nav2_controller::SimpleGoalChecker checker;
+  node->declare_parameter("checker.xy_goal_tolerance", 1.0);
+  checker.initialize(node, "checker", costmap);
+
+  controller->newPathReceived(path);
+  path_handler.setPlan(path);
+  auto [closest_point, pruned_plan_end] = path_handler.findPlanSegment(pose);
+  nav_msgs::msg::Path transformed_global_plan = path_handler.transformLocalPlan(closest_point,
+    pruned_plan_end);
+  geometry_msgs::msg::PoseStamped goal = path.poses.back();
+
+  auto cmd_vel = controller->computeVelocityCommands(pose, velocity, &checker,
+    transformed_global_plan, goal);
+  EXPECT_NEAR(cmd_vel.twist.angular.z, -0.2, 1e-9);
+
+  cmd_vel = controller->computeVelocityCommands(pose, velocity, &checker, transformed_global_plan,
+    goal);
+  EXPECT_NEAR(cmd_vel.twist.angular.z, -0.2, 1e-9);
+
+  velocity.angular.z = -0.5;
+  cmd_vel = controller->computeRotateToHeadingCommandWrapper(M_PI / 4, pose, velocity);
+  EXPECT_NEAR(cmd_vel.twist.angular.z, -0.475, 1e-9);
+
+  velocity.angular.z = 0.0;
+  node->set_parameter(rclcpp::Parameter("PathFollower.rotate_to_heading_min_angular_vel", 5.0));
+  cmd_vel = controller->computeVelocityCommands(pose, velocity, &checker, transformed_global_plan,
+    goal);
+  EXPECT_NEAR(cmd_vel.twist.angular.z, -1.8, 1e-9);
+}
+
 TEST(RotationShimControllerTest, isGoalChangedTest)
 {
   auto ctrl = std::make_shared<RotationShimShim>();
@@ -634,7 +710,8 @@ TEST(RotationShimControllerTest, testDynamicParameter)
       rclcpp::Parameter("test.rotate_to_goal_heading", true),
       rclcpp::Parameter("test.rotate_to_heading_once", true),
       rclcpp::Parameter("test.closed_loop", false),
-      rclcpp::Parameter("test.use_path_orientations", true)});
+      rclcpp::Parameter("test.use_path_orientations", true),
+      rclcpp::Parameter("test.rotate_to_heading_min_angular_vel", 0.3)});
 
   rclcpp::spin_until_future_complete(
     node->get_node_base_interface(),
@@ -651,6 +728,7 @@ TEST(RotationShimControllerTest, testDynamicParameter)
   EXPECT_EQ(node->get_parameter("test.rotate_to_heading_once").as_bool(), true);
   EXPECT_EQ(node->get_parameter("test.closed_loop").as_bool(), false);
   EXPECT_EQ(node->get_parameter("test.use_path_orientations").as_bool(), true);
+  EXPECT_EQ(node->get_parameter("test.rotate_to_heading_min_angular_vel").as_double(), 0.3);
 
   results = rec_param->set_parameters_atomically(
     {rclcpp::Parameter("test.angular_dist_threshold", -1.0)}

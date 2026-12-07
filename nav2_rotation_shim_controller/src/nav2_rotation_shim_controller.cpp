@@ -281,6 +281,12 @@ RotationShimController::computeRotateToHeadingCommand(
     cmd_vel.twist.angular.z = sign * max_vel_to_stop;
   }
 
+  const double min_angular_vel = std::min(
+    params_->rotate_to_heading_min_angular_vel, params_->rotate_to_heading_angular_vel);
+  if (cmd_vel.twist.angular.z * sign >= 0.0 && fabs(cmd_vel.twist.angular.z) < min_angular_vel) {
+    cmd_vel.twist.angular.z = sign * min_angular_vel;
+  }
+
   isCollisionFree(cmd_vel, angular_distance_to_heading, pose);
   return cmd_vel;
 }

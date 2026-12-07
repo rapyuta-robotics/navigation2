@@ -44,6 +44,8 @@ ParameterHandler::ParameterHandler(
     ".forward_sampling_distance", 0.5);
   params_.rotate_to_heading_angular_vel = node->declare_or_get_parameter(plugin_name_ +
     ".rotate_to_heading_angular_vel", 1.8);
+  params_.rotate_to_heading_min_angular_vel = node->declare_or_get_parameter(plugin_name_ +
+    ".rotate_to_heading_min_angular_vel", 0.0);
   params_.max_angular_accel = node->declare_or_get_parameter(plugin_name_ + ".max_angular_accel",
     3.2);
   params_.max_cost_threshold = node->declare_or_get_parameter(plugin_name_ + ".max_cost_threshold",
@@ -90,18 +92,13 @@ rcl_interfaces::msg::SetParametersResult ParameterHandler::validateParameterUpda
       continue;
     }
     if (param_type == ParameterType::PARAMETER_DOUBLE) {
-      if (param_name == plugin_name_ + ".simulate_ahead_time" &&
-        parameter.as_double() < 0.0)
-      {
-        RCLCPP_WARN(
-        logger_, "The value of simulate_ahead_time is incorrectly set, "
-        "it should be >=0. Ignoring parameter update.");
-        result.successful = false;
-      } else if (parameter.as_double() <= 0.0) {
+      const bool zero_allowed = param_name == plugin_name_ + ".simulate_ahead_time" ||
+        param_name == plugin_name_ + ".rotate_to_heading_min_angular_vel";
+      if (zero_allowed ? parameter.as_double() < 0.0 : parameter.as_double() <= 0.0) {
         RCLCPP_WARN(
         logger_, "The value of parameter '%s' is incorrectly set to %f, "
-        "it should be >0. Ignoring parameter update.",
-        param_name.c_str(), parameter.as_double());
+        "it should be %s0. Ignoring parameter update.",
+        param_name.c_str(), parameter.as_double(), zero_allowed ? ">=" : ">");
         result.successful = false;
       }
     }
@@ -127,6 +124,8 @@ ParameterHandler::updateParametersCallback(
         params_.forward_sampling_distance = parameter.as_double();
       } else if (param_name == plugin_name_ + ".rotate_to_heading_angular_vel") {
         params_.rotate_to_heading_angular_vel = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".rotate_to_heading_min_angular_vel") {
+        params_.rotate_to_heading_min_angular_vel = parameter.as_double();
       } else if (param_name == plugin_name_ + ".max_angular_accel") {
         params_.max_angular_accel = parameter.as_double();
       } else if (param_name == plugin_name_ + ".max_cost_threshold") {

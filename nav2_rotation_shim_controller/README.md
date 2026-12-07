@@ -35,6 +35,7 @@ See its [Configuration Guide Page](https://docs.nav2.org/configuration/packages/
 | `angular_disengage_threshold` | The threshold (in radians) to the path’s heading before disengagement. This allows for better alignment before passing control to the child controller. |
 | `forward_sampling_distance` | Forward distance, in meters, along path to select a sampling point to use to approximate path heading |
 | `rotate_to_heading_angular_vel` | Angular rotational velocity, in rad/s, to rotate to the path heading |
+| `rotate_to_heading_min_angular_vel` | Minimum angular velocity, in rad/s, to rotate to the path heading. 0.0 disables it. |
 | `primary_controller` | Internal controller plugin to use for actual control behavior after rotating to heading |
 | `max_angular_accel` | Maximum angular acceleration for rotation to heading |
 | `max_cost_threshold` | Maximum footprint cost threshold to detect a collision. Defaults to 254.0 i.e., LETHAL_OBSTACLE.
@@ -72,6 +73,7 @@ controller_server:
       forward_sampling_distance: 0.5
       angular_disengage_threshold: 0.3925
       rotate_to_heading_angular_vel: 1.8
+      rotate_to_heading_min_angular_vel: 0.0
       max_angular_accel: 3.2
       max_cost_threshold: 254.0
       simulate_ahead_time: 1.0
