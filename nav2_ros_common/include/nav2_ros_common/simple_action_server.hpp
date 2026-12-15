@@ -217,8 +217,16 @@ public:
   void setSoftRealTimePriority()
   {
     if (use_realtime_prioritization_) {
-      nav2::setSoftRealTimePriority();
-      debug_msg("Soft realtime prioritization successfully set!");
+      // Throwing here would skip work() and leave the goal accepted but never executed.
+      try {
+        nav2::setSoftRealTimePriority();
+        debug_msg("Soft realtime prioritization successfully set!");
+      } catch (const std::runtime_error & e) {
+        use_realtime_prioritization_ = false;
+        RCLCPP_WARN(
+          node_logging_interface_->get_logger(),
+          "%s Continuing without realtime prioritization.", e.what());
+      }
     }
   }
 
