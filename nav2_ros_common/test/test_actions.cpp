@@ -662,7 +662,6 @@ TEST_F(ActionTest, test_handle_cancel)
   SUCCEED();
 }
 
-// Passes whether or not the process may use SCHED_FIFO.
 TEST(RealtimePriorityTest, goal_executes_when_realtime_priority_is_requested)
 {
   auto node = std::make_shared<rclcpp::Node>("realtime_priority_test_node");
@@ -675,7 +674,6 @@ TEST(RealtimePriorityTest, goal_executes_when_realtime_priority_is_requested)
 
   auto client = rclcpp_action::create_client<Fibonacci>(node, "fibonacci_realtime");
   ASSERT_TRUE(client->wait_for_action_server(5s));
-  // The second goal retries the priority after a failed first attempt.
   for (int i = 0; i < 2; ++i) {
     auto future_goal_handle = client->async_send_goal(Fibonacci::Goal());
     ASSERT_EQ(
