@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <vector>
 #include <memory>
@@ -284,4 +285,71 @@ TEST(collision_footprint, make_footprint_from_string_not_pairs) {
   bool result = nav2_costmap_2d::makeFootprintFromString(
     "[[1, 2.2], [.3, -4e4], [-.3, -4e4], [-1, 2.2, 5.6]]", footprint);
   EXPECT_EQ(result, false);
+}
+
+// The edge (2,2)-(7,4) clips cell (6,3), which Bresenham skips
+TEST(collision_footprint, test_supercover_finds_clipped_cell)
+{
+  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2D>(10, 10, 1.0, 0, 0, 0);
+  costmap->setCost(6, 3, nav2_costmap_2d::LETHAL_OBSTACLE);
+
+  geometry_msgs::msg::Point p1, p2, p3;
+  p1.x = 2.5;
+  p1.y = 2.5;
+  p2.x = 7.5;
+  p2.y = 4.5;
+  p3.x = 2.5;
+  p3.y = 7.5;
+  const nav2_costmap_2d::Footprint footprint = {p1, p2, p3};
+
+  nav2_costmap_2d::FootprintCollisionChecker<std::shared_ptr<nav2_costmap_2d::Costmap2D>>
+  collision_checker(costmap);
+  EXPECT_EQ(collision_checker.footprintCost(footprint), 0.0);
+  collision_checker.setUseSupercover(true);
+  EXPECT_EQ(
+    collision_checker.footprintCost(footprint),
+    static_cast<double>(nav2_costmap_2d::LETHAL_OBSTACLE));
+
+  const std::vector<nav2_costmap_2d::MapLocation> polygon = {{2, 2, 0}, {7, 4, 0}, {2, 7, 0}};
+  auto contains_clipped_cell = [](const std::vector<nav2_costmap_2d::MapLocation> & cells) {
+      return std::any_of(
+        cells.begin(), cells.end(), [](const auto & c) {return c.x == 6 && c.y == 3;});
+    };
+  std::vector<nav2_costmap_2d::MapLocation> cells;
+  costmap->convexFillCells(polygon, cells);
+  EXPECT_FALSE(contains_clipped_cell(cells));
+  cells.clear();
+  costmap->convexFillCells(polygon, cells, true);
+  EXPECT_TRUE(contains_clipped_cell(cells));
+}
+
+TEST(collision_footprint, test_supercover_fill_is_superset)
+{
+  nav2_costmap_2d::Costmap2D costmap(30, 30, 1.0, 0, 0, 0);
+  const std::vector<nav2_costmap_2d::MapLocation> polygon =
+  {{3, 2, 0}, {25, 9, 0}, {19, 27, 0}, {4, 15, 0}};
+  std::vector<nav2_costmap_2d::MapLocation> bres, sc;
+  costmap.convexFillCells(polygon, bres);
+  costmap.convexFillCells(polygon, sc, true);
+  auto key = [](const nav2_costmap_2d::MapLocation & c) {return c.y * 30 + c.x;};
+  std::set<unsigned int> sc_keys;
+  for (const auto & c : sc) {
+    sc_keys.insert(key(c));
+  }
+  for (const auto & c : bres) {
+    EXPECT_TRUE(sc_keys.count(key(c))) << c.x << "," << c.y;
+  }
+  std::set<unsigned int> bres_keys;
+  for (const auto & c : bres) {
+    bres_keys.insert(key(c));
+  }
+  EXPECT_GT(sc_keys.size(), bres_keys.size());
+
+  std::vector<nav2_costmap_2d::MapLocation> cells;
+  costmap.polygonOutlineCells({}, cells, true);
+  EXPECT_TRUE(cells.empty());
+  costmap.polygonOutlineCells({{5, 5, 0}}, cells, true);
+  ASSERT_EQ(cells.size(), 1u);
+  EXPECT_EQ(cells[0].x, 5u);
+  EXPECT_EQ(cells[0].y, 5u);
 }

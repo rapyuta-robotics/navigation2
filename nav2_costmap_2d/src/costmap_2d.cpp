@@ -44,6 +44,7 @@
 #include "nav2_costmap_2d/cost_values.hpp"
 #include "nav2_util/occ_grid_values.hpp"
 #include "nav2_util/raytrace_line_2d.hpp"
+#include "nav2_util/supercover_line_iterator.hpp"
 
 namespace nav2_costmap_2d
 {
@@ -461,6 +462,31 @@ void Costmap2D::polygonOutlineCells(
   const std::vector<MapLocation> & polygon,
   std::vector<MapLocation> & polygon_cells)
 {
+  polygonOutlineCells(polygon, polygon_cells, false);
+}
+
+void Costmap2D::polygonOutlineCells(
+  const std::vector<MapLocation> & polygon,
+  std::vector<MapLocation> & polygon_cells,
+  bool supercover)
+{
+  if (supercover) {
+    for (std::size_t i = 0; i < polygon.size(); ++i) {
+      const MapLocation & a = polygon[i];
+      const MapLocation & b = polygon[(i + 1) % polygon.size()];
+      for (nav2_util::SupercoverLineIterator line(a.x, a.y, b.x, b.y); line.isValid();
+        line.advance())
+      {
+        MapLocation loc;
+        loc.x = line.getX();
+        loc.y = line.getY();
+        loc.cost = getCost(loc.x, loc.y);
+        polygon_cells.push_back(loc);
+      }
+    }
+    return;
+  }
+
   PolygonOutlineCells cell_gatherer(*this, costmap_, polygon_cells);
   for (unsigned int i = 0; i < polygon.size() - 1; ++i) {
     nav2_util::raytraceLine(
@@ -479,13 +505,21 @@ void Costmap2D::convexFillCells(
   const std::vector<MapLocation> & polygon,
   std::vector<MapLocation> & polygon_cells)
 {
+  convexFillCells(polygon, polygon_cells, false);
+}
+
+void Costmap2D::convexFillCells(
+  const std::vector<MapLocation> & polygon,
+  std::vector<MapLocation> & polygon_cells,
+  bool supercover)
+{
   // we need a minimum polygon of a triangle
   if (polygon.size() < 3) {
     return;
   }
 
   // first get the cells that make up the outline of the polygon
-  polygonOutlineCells(polygon, polygon_cells);
+  polygonOutlineCells(polygon, polygon_cells, supercover);
 
   // quick bubble sort to sort points by x
   MapLocation swap;

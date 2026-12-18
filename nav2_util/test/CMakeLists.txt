@@ -6,6 +6,9 @@ target_link_libraries(test_execution_timer ${library_name})
 nav2_add_gtest(test_string_utils test_string_utils.cpp)
 target_link_libraries(test_string_utils ${library_name})
 
+nav2_add_gtest(test_supercover_line_iterator test_supercover_line_iterator.cpp)
+target_link_libraries(test_supercover_line_iterator ${library_name})
+
 nav2_add_gtest(test_lifecycle_cli_node test_lifecycle_cli_node.cpp)
 target_link_libraries(test_lifecycle_cli_node ${library_name} rclcpp_lifecycle::rclcpp_lifecycle)
 

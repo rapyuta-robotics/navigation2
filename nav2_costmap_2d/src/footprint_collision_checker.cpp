@@ -25,6 +25,7 @@
 #include "nav2_costmap_2d/exceptions.hpp"
 #include "nav2_costmap_2d/footprint.hpp"
 #include "nav2_util/line_iterator.hpp"
+#include "nav2_util/supercover_line_iterator.hpp"
 
 using namespace std::chrono_literals;
 
@@ -93,10 +94,20 @@ double FootprintCollisionChecker<CostmapT>::footprintCost(const Footprint & foot
 template<typename CostmapT>
 double FootprintCollisionChecker<CostmapT>::lineCost(int x0, int x1, int y0, int y1) const
 {
+  if (use_supercover_) {
+    return lineCostWith<nav2_util::SupercoverLineIterator>(x0, x1, y0, y1);
+  }
+  return lineCostWith<nav2_util::LineIterator>(x0, x1, y0, y1);
+}
+
+template<typename CostmapT>
+template<typename LineIteratorT>
+double FootprintCollisionChecker<CostmapT>::lineCostWith(int x0, int x1, int y0, int y1) const
+{
   double line_cost = 0.0;
   double point_cost = -1.0;
 
-  for (nav2_util::LineIterator line(x0, y0, x1, y1); line.isValid(); line.advance()) {
+  for (LineIteratorT line(x0, y0, x1, y1); line.isValid(); line.advance()) {
     point_cost = pointCost(line.getX(), line.getY());   // Score the current point
 
     // if in collision, no need to continue

@@ -357,6 +357,17 @@ public:
     std::vector<MapLocation> & polygon_cells);
 
   /**
+   * @brief  Get the map cells that make up the outline of a polygon
+   * @param polygon The polygon in map coordinates to rasterize
+   * @param polygon_cells Will be set to the cells contained in the outline of the polygon
+   * @param supercover If true, include every cell an edge touches, not only Bresenham cells
+   */
+  void polygonOutlineCells(
+    const std::vector<MapLocation> & polygon,
+    std::vector<MapLocation> & polygon_cells,
+    bool supercover);
+
+  /**
    * @brief  Get the map cells that fill a convex polygon
    * @param polygon The polygon in map coordinates to rasterize
    * @param polygon_cells Will be set to the cells that fill the polygon
@@ -364,6 +375,17 @@ public:
   void convexFillCells(
     const std::vector<MapLocation> & polygon,
     std::vector<MapLocation> & polygon_cells);
+
+  /**
+   * @brief  Get the map cells that fill a convex polygon
+   * @param polygon The polygon in map coordinates to rasterize
+   * @param polygon_cells Will be set to the cells that fill the polygon
+   * @param supercover If true, trace the outline with supercover, not only Bresenham cells
+   */
+  void convexFillCells(
+    const std::vector<MapLocation> & polygon,
+    std::vector<MapLocation> & polygon_cells,
+    bool supercover);
 
   /**
    * @brief  Move the origin of the costmap to a new location.... keeping data when it can
