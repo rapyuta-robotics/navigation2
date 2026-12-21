@@ -25,7 +25,7 @@ namespace nav2_util
  * @brief Iterates every cell the line between two cell centers touches, including cells
  * Bresenham (LineIterator) skips. At an exact cell corner it gives both neighboring cells.
  * Footprint vertices are snapped to cells, so cells crossed by the unsnapped edge are not given.
- * Based on Eugen Dedu's supercover algorithm.
+ * Based on Eugen Dedu's supercover algorithm: https://dedu.fr/projects/bresenham/
  */
 class SupercoverLineIterator
 {
