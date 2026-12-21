@@ -14,9 +14,12 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "nav2_costmap_2d/cost_values.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
@@ -393,4 +396,68 @@ int main(int argc, char ** argv)
   int result = RUN_ALL_TESTS();
   rclcpp::shutdown();
   return result;
+}
+
+/**
+ * Test that laser scans buffered from two threads at once, as the message filters deliver them from the executor and
+ * the TF listener thread, do not corrupt the shared projector
+ */
+TEST(ObstacleLayerConcurrencyTest, testLaserScansFromTwoThreads)
+{
+  auto node = std::make_shared<TestLifecycleNode>("obstacle_concurrency_test_node");
+  node->declare_parameter("map_topic", rclcpp::ParameterValue(std::string("map")));
+  node->declare_parameter("track_unknown_space", rclcpp::ParameterValue(false));
+  node->declare_parameter("use_maximum", rclcpp::ParameterValue(false));
+  node->declare_parameter("lethal_cost_threshold", rclcpp::ParameterValue(100));
+  node->declare_parameter("inscribed_obstacle_cost_value", rclcpp::ParameterValue(99));
+  node->declare_parameter(
+    "unknown_cost_value",
+    rclcpp::ParameterValue(static_cast<unsigned char>(0xff)));
+  node->declare_parameter("trinary_costmap", rclcpp::ParameterValue(true));
+  node->declare_parameter("transform_tolerance", rclcpp::ParameterValue(0.3));
+  node->declare_parameter("observation_sources", rclcpp::ParameterValue(std::string("")));
+
+  nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
+  layers.resizeMap(20, 20, 0.1, 0, 0);
+  nav2::TransformBuffer tf(node->get_clock());
+  std::shared_ptr<nav2_costmap_2d::ObstacleLayer> layer;
+  addObstacleLayer(layers, tf, node, layer);
+  auto buffer = std::make_shared<nav2_costmap_2d::ObservationBuffer>(
+    node, "scan", 0.0, 0.0, -1.0, 1.0, 3.0, 0.0, 3.0, 0.0, tf, "frame", "frame",
+    tf2::durationFromSec(0.3));
+
+  // scans of different sizes: the projector rebuilds its cached angles at each change
+  const auto scan = [](int size) {
+      auto message = std::make_shared<sensor_msgs::msg::LaserScan>();
+      message->header.frame_id = "frame";
+      message->angle_min = -M_PI;
+      message->angle_max = M_PI;
+      message->angle_increment = 2 * M_PI / size;
+      message->range_min = 0.05;
+      message->range_max = 10.0;
+      message->ranges.assign(size, 1.0f);
+      return sensor_msgs::msg::LaserScan::ConstSharedPtr(message);
+    };
+  const auto feed = [&](int size, bool valid_inf) {
+      const auto a = scan(size);
+      const auto b = scan(size + 37);
+      for (int i = 0; i < 2000; i++) {
+        const auto & message = i % 2 ? a : b;
+        if (valid_inf) {
+          layer->laserScanValidInfCallback(message, buffer);
+        } else {
+          layer->laserScanCallback(message, buffer);
+        }
+      }
+    };
+  std::thread executor(feed, 500, false);
+  std::thread tf_listener(feed, 720, true);
+  executor.join();
+  tf_listener.join();
+
+  std::vector<nav2_costmap_2d::Observation::ConstSharedPtr> observations;
+  buffer->lock();
+  buffer->getObservations(observations);
+  buffer->unlock();
+  EXPECT_FALSE(observations.empty());
 }
