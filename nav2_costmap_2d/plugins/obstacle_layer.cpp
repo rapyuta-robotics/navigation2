@@ -45,6 +45,7 @@
 
 #include "pluginlib/class_list_macros.hpp"
 #include "sensor_msgs/point_cloud2_iterator.hpp"
+#include "nav2_util/raytrace_cells_2d.hpp"
 #include "nav2_util/raytrace_line_2d.hpp"
 #include "nav2_costmap_2d/costmap_math.hpp"
 #include "nav2_ros_common/node_utils.hpp"
@@ -89,6 +90,8 @@ void ObstacleLayer::onInitialize()
   enabled_ = node->declare_or_get_parameter(name_ + "." + "enabled", true);
   footprint_clearing_enabled_ = node->declare_or_get_parameter(
     name_ + "." + "footprint_clearing_enabled", true);
+  exact_raytrace_ = node->declare_or_get_parameter(
+    name_ + "." + "exact_raytrace", false);
   min_obstacle_height_ = node->declare_or_get_parameter(
     name_ + "." + "min_obstacle_height", 0.0);
   max_obstacle_height_ = node->declare_or_get_parameter(
@@ -375,6 +378,8 @@ ObstacleLayer::updateParametersCallback(
         setCurrent(false);
       } else if (param_name == name_ + "." + "footprint_clearing_enabled") {
         footprint_clearing_enabled_ = parameter.as_bool();
+      } else if (param_name == name_ + "." + "exact_raytrace") {
+        exact_raytrace_ = parameter.as_bool();
       }
     } else if (param_type == ParameterType::PARAMETER_INTEGER) {
       if (param_name == name_ + "." + "combination_method") {
@@ -789,12 +794,20 @@ ObstacleLayer::raytraceFreespace(
       continue;
     }
 
-    unsigned int cell_raytrace_max_range = cellDistance(clearing_observation.raytrace_max_range_);
-    unsigned int cell_raytrace_min_range = cellDistance(clearing_observation.raytrace_min_range_);
     MarkCell marker(costmap_, FREE_SPACE);
-    // and finally... we can execute our trace to clear obstacles along that line
-    nav2_util::raytraceLine(
-      marker, x0, y0, x1, y1, size_x_, cell_raytrace_max_range, cell_raytrace_min_range);
+    if (exact_raytrace_) {
+      nav2_util::raytraceCells(
+        marker, (ox - origin_x) / resolution_, (oy - origin_y) / resolution_,
+        (wx - origin_x) / resolution_, (wy - origin_y) / resolution_, size_x_, size_y_,
+        clearing_observation.raytrace_max_range_ / resolution_,
+        clearing_observation.raytrace_min_range_ / resolution_);
+    } else {
+      unsigned int cell_raytrace_max_range = cellDistance(clearing_observation.raytrace_max_range_);
+      unsigned int cell_raytrace_min_range = cellDistance(clearing_observation.raytrace_min_range_);
+      // and finally... we can execute our trace to clear obstacles along that line
+      nav2_util::raytraceLine(
+        marker, x0, y0, x1, y1, size_x_, cell_raytrace_max_range, cell_raytrace_min_range);
+    }
 
     updateRaytraceBounds(
       ox, oy, wx, wy, clearing_observation.raytrace_max_range_,

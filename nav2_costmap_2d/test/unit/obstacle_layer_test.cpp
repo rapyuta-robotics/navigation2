@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -67,7 +68,8 @@ public:
 class ObstacleLayerTest : public ::testing::Test
 {
 public:
-  explicit ObstacleLayerTest(double resolution = 0.1)
+  explicit ObstacleLayerTest(
+    double resolution = 0.1, bool exact_raytrace = false, unsigned int size = 20)
   : layers_("frame", false, false)
   {
     node_ = std::make_shared<TestLifecycleNode>("obstacle_cell_distance_test_node");
@@ -82,9 +84,11 @@ public:
     node_->declare_parameter("trinary_costmap", rclcpp::ParameterValue(true));
     node_->declare_parameter("transform_tolerance", rclcpp::ParameterValue(0.3));
     node_->declare_parameter("observation_sources", rclcpp::ParameterValue(std::string("")));
+    if (exact_raytrace) {
+      node_->declare_parameter("obstacles.exact_raytrace", rclcpp::ParameterValue(true));
+    }
 
-    // 20x20 cells with origin at (0, 0)
-    layers_.resizeMap(20, 20, resolution, 0, 0);
+    layers_.resizeMap(size, size, resolution, 0, 0);
     nav2::TransformBuffer tf(node_->get_clock());
     addObstacleLayer(layers_, tf, node_, obstacle_layer_);
   }
@@ -110,10 +114,32 @@ public:
 
 protected:
   std::shared_ptr<nav2_costmap_2d::ObstacleLayer> obstacle_layer_;
+  std::shared_ptr<TestLifecycleNode> node_;
 
 private:
-  std::shared_ptr<TestLifecycleNode> node_;
   nav2_costmap_2d::LayeredCostmap layers_;
+};
+
+class ObstacleLayerExactRaytraceTest : public ObstacleLayerTest
+{
+public:
+  ObstacleLayerExactRaytraceTest()
+  : ObstacleLayerTest(0.1, true) {}
+};
+
+// 240 cells at 2.5 cm (6 m)
+class ObstacleLayerWideBresenhamTest : public ObstacleLayerTest
+{
+public:
+  ObstacleLayerWideBresenhamTest()
+  : ObstacleLayerTest(0.025, false, 240) {}
+};
+
+class ObstacleLayerWideExactRaytraceTest : public ObstacleLayerTest
+{
+public:
+  ObstacleLayerWideExactRaytraceTest()
+  : ObstacleLayerTest(0.025, true, 240) {}
 };
 
 class ObstacleLayerFineResolutionTest : public ObstacleLayerTest
@@ -384,6 +410,167 @@ TEST_F(ObstacleLayerTest, testClearDiagonalDistance) {
   ASSERT_EQ(countValues(*obstacle_layer_, nav2_costmap_2d::FREE_SPACE), 8);
   ASSERT_EQ(countValues(*obstacle_layer_, nav2_costmap_2d::LETHAL_OBSTACLE),
             20 * 20 - 8);
+}
+
+// Sensor at (0.02, 0.08), point at (0.55, 0.15), 0.1 m cells: the ray crosses cell (2, 1) but not
+// (2, 0); the Bresenham line between the cell centers of (0, 0) and (5, 1) does the opposite.
+static void markAndClearRayCase(std::shared_ptr<nav2_costmap_2d::ObstacleLayer> layer)
+{
+  layer->setCost(2, 1, nav2_costmap_2d::LETHAL_OBSTACLE);
+  layer->setCost(2, 0, nav2_costmap_2d::LETHAL_OBSTACLE);
+  addObservation(layer, 0.55, 0.15, MAX_Z / 2, 0.02, 0.08, MAX_Z / 2,
+    false, true, 2.0, 0.0, 2.0, 0.0);
+}
+
+/**
+ * Test that the default (Bresenham) raytrace misses the crossed cell
+ */
+TEST_F(ObstacleLayerTest, testBresenhamRaytraceMissesCrossedCell)
+{
+  markAndClearRayCase(obstacle_layer_);
+  update();
+
+  ASSERT_EQ(obstacle_layer_->getCost(2, 1), nav2_costmap_2d::LETHAL_OBSTACLE);
+  ASSERT_EQ(obstacle_layer_->getCost(2, 0), nav2_costmap_2d::FREE_SPACE);
+}
+
+/**
+ * Test that exact_raytrace clears the crossed cells only
+ */
+TEST_F(ObstacleLayerExactRaytraceTest, testExactRaytraceClearsCrossedCells)
+{
+  markAndClearRayCase(obstacle_layer_);
+  update();
+
+  ASSERT_EQ(obstacle_layer_->getCost(2, 1), nav2_costmap_2d::FREE_SPACE);
+  ASSERT_EQ(obstacle_layer_->getCost(2, 0), nav2_costmap_2d::LETHAL_OBSTACLE);
+}
+
+/**
+ * Test that exact_raytrace stops clearing at raytrace_max_range and still marks the end point
+ */
+TEST_F(ObstacleLayerExactRaytraceTest, testExactRaytraceRangesAndMarking)
+{
+  for (unsigned int x = 0; x < 10; ++x) {
+    obstacle_layer_->setCost(x, 0, nav2_costmap_2d::LETHAL_OBSTACLE);
+  }
+  // Clears up to 0.52 m from a sensor at x = 0.05, i.e. cells 0..5
+  addObservation(obstacle_layer_, 0.95, 0.05, MAX_Z / 2, 0.05, 0.05, MAX_Z / 2,
+    false, true, 0.52, 0.0, 2.0, 0.0);
+  // Mark point in cell (3, 1)
+  addObservation(obstacle_layer_, 0.35, 0.15, MAX_Z / 2, 0.05, 0.15, MAX_Z / 2,
+    true, true, 2.0, 0.0, 2.0, 0.0);
+  obstacle_layer_->setCost(1, 1, nav2_costmap_2d::LETHAL_OBSTACLE);
+  update();
+
+  for (unsigned int x = 0; x <= 5; ++x) {
+    ASSERT_EQ(obstacle_layer_->getCost(x, 0), nav2_costmap_2d::FREE_SPACE) << "x " << x;
+  }
+  for (unsigned int x = 6; x < 10; ++x) {
+    ASSERT_EQ(obstacle_layer_->getCost(x, 0), nav2_costmap_2d::LETHAL_OBSTACLE) << "x " << x;
+  }
+  ASSERT_EQ(obstacle_layer_->getCost(1, 1), nav2_costmap_2d::FREE_SPACE);
+  ASSERT_EQ(obstacle_layer_->getCost(3, 1), nav2_costmap_2d::LETHAL_OBSTACLE);
+}
+
+/**
+ * Test that exact_raytrace starts clearing at raytrace_min_range
+ */
+TEST_F(ObstacleLayerExactRaytraceTest, testExactRaytraceMinRange)
+{
+  for (unsigned int x = 0; x < 10; ++x) {
+    obstacle_layer_->setCost(x, 0, nav2_costmap_2d::LETHAL_OBSTACLE);
+  }
+  // Clears cells 3..9 (0.3 m from the sensor at x = 0.05)
+  addObservation(obstacle_layer_, 0.95, 0.05, MAX_Z / 2, 0.05, 0.05, MAX_Z / 2,
+    false, true, 2.0, 0.3, 2.0, 0.0);
+  update();
+
+  for (unsigned int x = 0; x < 3; ++x) {
+    ASSERT_EQ(obstacle_layer_->getCost(x, 0), nav2_costmap_2d::LETHAL_OBSTACLE) << "x " << x;
+  }
+  for (unsigned int x = 3; x < 10; ++x) {
+    ASSERT_EQ(obstacle_layer_->getCost(x, 0), nav2_costmap_2d::FREE_SPACE) << "x " << x;
+  }
+}
+
+/**
+ * Test that exact_raytrace clears up to the map edge for a point outside the map
+ */
+TEST_F(ObstacleLayerExactRaytraceTest, testExactRaytracePointOutsideMap)
+{
+  for (unsigned int x = 0; x < 20; ++x) {
+    obstacle_layer_->setCost(x, 5, nav2_costmap_2d::LETHAL_OBSTACLE);
+    obstacle_layer_->setCost(x, 6, nav2_costmap_2d::LETHAL_OBSTACLE);
+  }
+  // From (1.05, 0.55) to (3.05, 0.65): the ray leaves the map at x = 2.0, y = 0.6
+  addObservation(obstacle_layer_, 3.05, 0.65, MAX_Z / 2, 1.05, 0.55, MAX_Z / 2,
+    false, true, 5.0, 0.0, 5.0, 0.0);
+  update();
+
+  for (unsigned int x = 10; x < 20; ++x) {
+    ASSERT_EQ(obstacle_layer_->getCost(x, 5), nav2_costmap_2d::FREE_SPACE) << "x " << x;
+  }
+  for (unsigned int x = 0; x < 10; ++x) {
+    ASSERT_EQ(obstacle_layer_->getCost(x, 5), nav2_costmap_2d::LETHAL_OBSTACLE) << "x " << x;
+  }
+  for (unsigned int x = 0; x < 20; ++x) {
+    ASSERT_EQ(obstacle_layer_->getCost(x, 6), nav2_costmap_2d::LETHAL_OBSTACLE) << "x " << x;
+  }
+}
+
+/**
+ * Test that exact_raytrace can be switched on while the layer is active
+ */
+TEST_F(ObstacleLayerTest, testExactRaytraceDynamicParameter)
+{
+  obstacle_layer_->activate();
+  node_->set_parameter(rclcpp::Parameter("obstacles.exact_raytrace", true));
+  markAndClearRayCase(obstacle_layer_);
+  update();
+  obstacle_layer_->deactivate();
+
+  ASSERT_EQ(obstacle_layer_->getCost(2, 1), nav2_costmap_2d::FREE_SPACE);
+  ASSERT_EQ(obstacle_layer_->getCost(2, 0), nav2_costmap_2d::LETHAL_OBSTACLE);
+}
+
+// Fills a 0.25 m disc 4.5 m away at 37 deg, then clears it with 49 beams (31..43 deg, 0.25 deg
+// apart). Returns the lethal cells left.
+static int objectCellsLeft(std::shared_ptr<nav2_costmap_2d::ObstacleLayer> layer, double res)
+{
+  const double sx = 0.11, sy = 0.113, deg = M_PI / 180.0;
+  const double cx = sx + 4.5 * std::cos(37 * deg), cy = sy + 4.5 * std::sin(37 * deg);
+  for (unsigned int y = 0; y < layer->getSizeInCellsY(); ++y) {
+    for (unsigned int x = 0; x < layer->getSizeInCellsX(); ++x) {
+      if (std::hypot((x + 0.5) * res - cx, (y + 0.5) * res - cy) < 0.25) {
+        layer->setCost(x, y, nav2_costmap_2d::LETHAL_OBSTACLE);
+      }
+    }
+  }
+  for (int k = 0; k <= 48; ++k) {
+    const double th = (31.0 + 0.25 * k) * deg;
+    addObservation(layer, sx + 5.4 * std::cos(th), sy + 5.4 * std::sin(th), MAX_Z / 2,
+      sx, sy, MAX_Z / 2, false, true, 5.5, 0.0, 5.5, 0.0);
+  }
+  double min_x, min_y, max_x, max_y;
+  layer->updateBounds(0.0, 0.0, 0.0, &min_x, &min_y, &max_x, &max_y);
+  return countValues(*layer, nav2_costmap_2d::LETHAL_OBSTACLE);
+}
+
+/**
+ * Test that Bresenham leaves some cells of a departed object
+ */
+TEST_F(ObstacleLayerWideBresenhamTest, testBresenhamLeavesObjectCells)
+{
+  ASSERT_GT(objectCellsLeft(obstacle_layer_, 0.025), 0);
+}
+
+/**
+ * Test that exact_raytrace clears every cell of an object that left
+ */
+TEST_F(ObstacleLayerWideExactRaytraceTest, testExactRaytraceClearsObjectCells)
+{
+  ASSERT_EQ(objectCellsLeft(obstacle_layer_, 0.025), 0);
 }
 
 int main(int argc, char ** argv)
