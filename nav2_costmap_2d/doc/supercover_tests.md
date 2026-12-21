@@ -1,7 +1,55 @@
-# Supercover footprint tests
+# Supercover footprint tracing
 
-Unit tests in `test/unit/footprint_collision_checker_test.cpp` for opt-in supercover tracing
-(`FootprintCollisionChecker::setUseSupercover`, `Costmap2D::convexFillCells(..., true)`).
+Opt-in supercover tracing of footprint edges (`FootprintCollisionChecker::setUseSupercover`,
+`Costmap2D::convexFillCells(..., true)`): how to enable it, and the unit tests in
+`test/unit/footprint_collision_checker_test.cpp` that show where it differs from Bresenham.
+
+## How to enable
+
+Supercover is off by default and has no ROS parameter of its own: the code that owns a
+`FootprintCollisionChecker` turns it on, before the first check (for example in `configure()`).
+The setting is not synchronized with checks running on another thread.
+
+```cpp
+#include "nav2_costmap_2d/footprint_collision_checker.hpp"
+
+// configure(): create the checker and opt in
+collision_checker_ = std::make_unique<
+  nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D *>>(
+  costmap_ros_->getCostmap());
+collision_checker_->setUseSupercover(true);
+
+// Each check now traces every footprint edge with supercover
+const double cost = collision_checker_->footprintCostAtPose(
+  x, y, yaw, costmap_ros_->getRobotFootprint());
+const bool in_collision = cost >= nav2_costmap_2d::LETHAL_OBSTACLE;
+```
+
+A plugin can expose it as a parameter, with Bresenham as the default. No Nav2 plugin reads
+`use_supercover` yet: the YAML below applies only to a plugin that declares it like this.
+
+```cpp
+const bool use_supercover =
+  node->declare_or_get_parameter(plugin_name_ + ".use_supercover", false);
+collision_checker_->setUseSupercover(use_supercover);
+```
+
+```yaml
+controller_server:
+  ros__parameters:
+    FollowPath:
+      use_supercover: true
+```
+
+To rasterize a polygon with a supercover outline, pass `true` as the last argument:
+
+```cpp
+std::vector<nav2_costmap_2d::MapLocation> filled, outline;
+costmap->convexFillCells(polygon, filled, true);       // outline + interior
+costmap->polygonOutlineCells(polygon, outline, true);  // outline only
+```
+
+## Tests
 
 In each picture the yellow line is the footprint, brown cells are the cells Bresenham checks along the outline,
 green cells are the extra cells supercover checks, and the hatched cell is lethal.
