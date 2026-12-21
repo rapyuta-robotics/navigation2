@@ -397,6 +397,7 @@ protected:
    * @brief Get parameters for node
    */
   void getParameters();
+  void applyUseSupercover();
   bool always_send_full_costmap_{false};
   bool use_supercover_{false};
   std::string footprint_;

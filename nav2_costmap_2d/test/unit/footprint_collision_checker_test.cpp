@@ -442,6 +442,20 @@ TEST(collision_footprint, test_supercover_setting_is_copied)
   EXPECT_TRUE(copy.getUseSupercover());
 }
 
+TEST(collision_footprint, test_supercover_footprint_clearing)
+{
+  const nav2_costmap_2d::Footprint footprint = {point(2.5, 2.5), point(7.5, 4.5), point(2.5, 7.5)};
+  for (const bool supercover : {false, true}) {
+    nav2_costmap_2d::Costmap2D costmap(10, 10, 1.0, 0, 0, 0);
+    costmap.setCost(6, 3, nav2_costmap_2d::LETHAL_OBSTACLE);
+    costmap.setUseSupercover(supercover);
+    ASSERT_TRUE(costmap.setConvexPolygonCost(footprint, nav2_costmap_2d::FREE_SPACE));
+    EXPECT_EQ(
+      costmap.getCost(6, 3),
+      supercover ? nav2_costmap_2d::FREE_SPACE : nav2_costmap_2d::LETHAL_OBSTACLE);
+  }
+}
+
 // Supercover does not over-report a lethal cell the edge never touches
 TEST(collision_footprint, test_supercover_untouched_cell_stays_free)
 {

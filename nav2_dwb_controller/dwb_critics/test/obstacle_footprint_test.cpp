@@ -233,6 +233,26 @@ TEST(ObstacleFootprint, PointCost)
   ASSERT_EQ(critic->pointCost(0, 2), 128);
 }
 
+// The edge (2,2)-(7,4) clips cell (6,3), which Bresenham skips
+TEST(ObstacleFootprint, LineCostSupercover)
+{
+  std::shared_ptr<OpenObstacleFootprintCritic> critic =
+    std::make_shared<OpenObstacleFootprintCritic>();
+  auto node = std::make_shared<nav2::LifecycleNode>("costmap_tester");
+  std::string ns = "/ns";
+  auto costmap_ros =
+    std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_global_costmap", ns, false);
+  costmap_ros->configure();
+  std::string name = "name";
+  critic->initialize(node, name, ns, costmap_ros);
+
+  costmap_ros->getCostmap()->setCost(6, 3, nav2_costmap_2d::LETHAL_OBSTACLE);
+  EXPECT_EQ(critic->lineCost(2, 7, 2, 4), 0.0);
+
+  costmap_ros->getCostmap()->setUseSupercover(true);
+  EXPECT_THROW(critic->lineCost(2, 7, 2, 4), dwb_core::IllegalTrajectoryException);
+}
+
 TEST(ObstacleFootprint, LineCost)
 {
   std::shared_ptr<OpenObstacleFootprintCritic> critic =

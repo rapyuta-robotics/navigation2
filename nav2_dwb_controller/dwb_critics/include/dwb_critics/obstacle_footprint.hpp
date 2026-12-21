@@ -93,6 +93,9 @@ protected:
    */
   double pointCost(int x, int y);
 
+  template<typename LineIteratorT>
+  double maxPointCost(int x0, int x1, int y0, int y1);
+
   Footprint footprint_spec_;
 };
 }  // namespace dwb_critics

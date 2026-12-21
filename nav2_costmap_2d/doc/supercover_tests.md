@@ -5,7 +5,7 @@ Opt-in supercover tracing of footprint edges: how to enable it, and the unit tes
 
 ## How to enable
 
-Set `use_supercover` on a costmap (default `false`). It can also be changed at runtime.
+Set `use_supercover` on a costmap (default `false`). It can also be changed while the costmap is active.
 
 ```yaml
 global_costmap:
@@ -14,21 +14,25 @@ global_costmap:
       use_supercover: true
 ```
 
-Every `FootprintCollisionChecker` that reads this costmap then traces each footprint edge with
-supercover. No plugin change is needed. The scope is the whole costmap:
+Every footprint check on this costmap then traces each footprint edge with supercover: every
+`FootprintCollisionChecker`, the DWB `ObstacleFootprint` critic, and checks on a layer's own
+costmap (for example `IsPathValid` with `layer_name`). Footprint clearing in the obstacle, voxel
+and static layers clears the same cells, so the robot's own pose does not collide with cells it
+did not clear. No plugin change is needed. The scope is the whole costmap:
 
 - `global_costmap`: the planners (for example Smac Hybrid-A* and Lattice) and `IsPathValid`.
-- `local_costmap`: the controllers and their critics (for example RPP, MPPI and Graceful).
+- `local_costmap`: the controllers and their critics (for example RPP, MPPI, Graceful and DWB).
   This changes controller behavior: more poses near obstacles are rejected. Test it in simulation first.
+
+Not covered yet: servers that read a costmap from its topic through
+`CostmapTopicCollisionChecker` (behavior server, smoother server, docking and following). The
+topic does not carry the setting, so they keep Bresenham.
 
 Code that owns a `Costmap2D` (for example in a unit test) sets it directly:
 
 ```cpp
 costmap->setUseSupercover(true);
 ```
-
-Not covered: `CostmapTopicCollisionChecker` (used by behaviors) rebuilds its costmap from the
-costmap topic, which does not carry this setting.
 
 To rasterize a polygon with a supercover outline, pass `true` as the last argument:
 

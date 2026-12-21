@@ -453,8 +453,8 @@ bool Costmap2D::getMapRegionOccupiedByPolygon(
     map_polygon.push_back(loc);
   }
 
-  // get the cells that fill the polygon
-  convexFillCells(map_polygon, polygon_map_region);
+  // Same edge tracing as footprint collision checks
+  convexFillCells(map_polygon, polygon_map_region, getUseSupercover());
 
   return true;
 }

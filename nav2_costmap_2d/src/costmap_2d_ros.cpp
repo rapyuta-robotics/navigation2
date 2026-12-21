@@ -47,6 +47,7 @@
 #include <vector>
 #include <utility>
 
+#include "nav2_costmap_2d/costmap_layer.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "nav2_util/execution_timer.hpp"
 #include "nav2_ros_common/node_utils.hpp"
@@ -145,7 +146,6 @@ Costmap2DROS::on_configure(const rclcpp_lifecycle::State & /*state*/)
   // Create the costmap itself
   layered_costmap_ = std::make_unique<LayeredCostmap>(
     global_frame_, rolling_window_, track_unknown_space_);
-  layered_costmap_->getCostmap()->setUseSupercover(use_supercover_);
 
   if (!layered_costmap_->isSizeLocked()) {
     layered_costmap_->resizeMap(
@@ -192,6 +192,7 @@ Costmap2DROS::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
     RCLCPP_INFO(get_logger(), "Initialized costmap filter \"%s\"", filter_names_[i].c_str());
   }
+  applyUseSupercover();
 
   // Create the publishers and subscribers
   if (subscribe_to_stamped_footprint_) {
@@ -376,6 +377,20 @@ Costmap2DROS::on_shutdown(const rclcpp_lifecycle::State &)
 {
   RCLCPP_INFO(get_logger(), "Shutting down");
   return nav2::CallbackReturn::SUCCESS;
+}
+
+void
+Costmap2DROS::applyUseSupercover()
+{
+  layered_costmap_->getCostmap()->setUseSupercover(use_supercover_);
+  for (auto * layers : {layered_costmap_->getPlugins(), layered_costmap_->getFilters()}) {
+    for (auto & layer : *layers) {
+      auto costmap_layer = std::dynamic_pointer_cast<CostmapLayer>(layer);
+      if (costmap_layer) {
+        costmap_layer->setUseSupercover(use_supercover_);
+      }
+    }
+  }
 }
 
 void
@@ -918,7 +933,7 @@ Costmap2DROS::updateParametersCallback(const std::vector<rclcpp::Parameter> & pa
     } else if (param_type == ParameterType::PARAMETER_BOOL) {
       if (param_name == "use_supercover") {
         use_supercover_ = parameter.as_bool();
-        layered_costmap_->getCostmap()->setUseSupercover(use_supercover_);
+        applyUseSupercover();
       }
     } else if (param_type == ParameterType::PARAMETER_INTEGER) {
       if (param_name == "width") {

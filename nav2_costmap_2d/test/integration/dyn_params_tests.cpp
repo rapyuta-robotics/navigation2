@@ -22,6 +22,7 @@
 #include "rclcpp/utilities.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
+#include "nav2_costmap_2d/costmap_layer.hpp"
 #include "nav2_ros_common/tf2_factories.hpp"
 
 class DynParamTestNode
@@ -30,6 +31,21 @@ public:
   DynParamTestNode() {}
   ~DynParamTestNode() {}
 };
+
+// Counts layers using supercover; sets costmap_layers to the total layer count
+int layersUsingSupercover(nav2_costmap_2d::Costmap2DROS & costmap, int & costmap_layers)
+{
+  int enabled = 0;
+  costmap_layers = 0;
+  for (auto & layer : *costmap.getLayeredCostmap()->getPlugins()) {
+    auto costmap_layer = std::dynamic_pointer_cast<nav2_costmap_2d::CostmapLayer>(layer);
+    if (costmap_layer) {
+      ++costmap_layers;
+      enabled += costmap_layer->getUseSupercover() ? 1 : 0;
+    }
+  }
+  return enabled;
+}
 
 TEST(DynParamTestNode, testDynParamsSet)
 {
@@ -104,6 +120,9 @@ TEST(DynParamTestNode, testDynParamsSet)
   EXPECT_EQ(costmap->get_parameter("robot_base_frame").as_string(), "test_frame");
   EXPECT_TRUE(costmap->get_parameter("use_supercover").as_bool());
   EXPECT_TRUE(costmap->getCostmap()->getUseSupercover());
+  int costmap_layers = 0;
+  EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), costmap_layers);
+  EXPECT_GT(costmap_layers, 0);
 
   // Try setting publish frequency to 0, should be rejected
   auto results3 = parameter_client->set_parameters_atomically(
@@ -141,6 +160,24 @@ TEST(DynParamTestNode, testDynParamsSet)
   EXPECT_EQ(costmap->get_parameter("height").as_int(), 3);
 
   costmap->on_deactivate(rclcpp_lifecycle::State());
+  costmap->on_cleanup(rclcpp_lifecycle::State());
+  costmap->on_shutdown(rclcpp_lifecycle::State());
+}
+
+TEST(DynParamTestNode, testUseSupercoverAtConfigure)
+{
+  rclcpp::NodeOptions options;
+  // Costmap2DROS drops parameter_overrides and keeps only the arguments
+  options.arguments({"--ros-args", "-p", "use_supercover:=true"});
+  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>(
+    "supercover_costmap", "/", false, options);
+  costmap->on_configure(rclcpp_lifecycle::State());
+
+  EXPECT_TRUE(costmap->getCostmap()->getUseSupercover());
+  int costmap_layers = 0;
+  EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), costmap_layers);
+  EXPECT_GT(costmap_layers, 0);
+
   costmap->on_cleanup(rclcpp_lifecycle::State());
   costmap->on_shutdown(rclcpp_lifecycle::State());
 }
