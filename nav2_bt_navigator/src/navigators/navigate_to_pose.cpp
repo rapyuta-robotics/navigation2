@@ -56,7 +56,7 @@ NavigateToPoseNavigator::configure(
   bool enable_groot_monitoring =
     node->declare_or_get_parameter(getName() + ".enable_groot_monitoring", false);
   int groot_server_port =
-    node->declare_or_get_parameter(getName() + ".groot_server_port", 1669);
+    node->declare_or_get_parameter(getName() + ".groot_server_port", 1667);
 
   bt_action_server_->setGrootMonitoring(
     enable_groot_monitoring,
@@ -92,6 +92,13 @@ NavigateToPoseNavigator::cleanup()
 bool
 NavigateToPoseNavigator::goalReceived(ActionT::Goal::ConstSharedPtr goal)
 {
+  if (!bt_action_server_->loadBehaviorTree(goal->behavior_tree)) {
+    bt_action_server_->setInternalError(
+      ActionT::Result::FAILED_TO_LOAD_BEHAVIOR_TREE,
+      std::string("Error loading BT: ") + goal->behavior_tree + ". Navigation canceled.");
+    return false;
+  }
+
   return initializeGoalPose(goal);
 }
 
