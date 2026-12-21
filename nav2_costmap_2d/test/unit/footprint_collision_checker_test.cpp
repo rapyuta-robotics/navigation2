@@ -13,8 +13,10 @@
 // limitations under the License.
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 #include <memory>
 
@@ -352,4 +354,105 @@ TEST(collision_footprint, test_supercover_fill_is_superset)
   ASSERT_EQ(cells.size(), 1u);
   EXPECT_EQ(cells[0].x, 5u);
   EXPECT_EQ(cells[0].y, 5u);
+}
+
+namespace
+{
+geometry_msgs::msg::Point point(double x, double y)
+{
+  geometry_msgs::msg::Point p;
+  p.x = x;
+  p.y = y;
+  return p;
+}
+
+double supercoverCost(
+  const std::shared_ptr<nav2_costmap_2d::Costmap2D> & costmap,
+  const nav2_costmap_2d::Footprint & footprint, bool supercover)
+{
+  nav2_costmap_2d::FootprintCollisionChecker<std::shared_ptr<nav2_costmap_2d::Costmap2D>>
+  collision_checker(costmap);
+  collision_checker.setUseSupercover(supercover);
+  return collision_checker.footprintCost(footprint);
+}
+}  // namespace
+
+// Clipped-cell case in all 8 mirror/transpose orientations
+TEST(collision_footprint, test_supercover_clipped_cell_in_every_direction)
+{
+  const double lethal = static_cast<double>(nav2_costmap_2d::LETHAL_OBSTACLE);
+  for (int t = 0; t < 8; ++t) {
+    auto map = [t](double x, double y) {
+        if (t & 1) {x = 10.0 - x;}
+        if (t & 2) {y = 10.0 - y;}
+        if (t & 4) {std::swap(x, y);}
+        return point(x, y);
+      };
+    auto costmap = std::make_shared<nav2_costmap_2d::Costmap2D>(10, 10, 1.0, 0, 0, 0);
+    const auto cell = map(6.5, 3.5);
+    costmap->setCost(
+      static_cast<unsigned int>(cell.x), static_cast<unsigned int>(cell.y),
+      nav2_costmap_2d::LETHAL_OBSTACLE);
+    const nav2_costmap_2d::Footprint footprint = {map(2.5, 2.5), map(7.5, 4.5), map(2.5, 7.5)};
+
+    EXPECT_LT(supercoverCost(costmap, footprint, false), lethal) << "direction " << t;
+    EXPECT_EQ(supercoverCost(costmap, footprint, true), lethal) << "direction " << t;
+  }
+}
+
+// The edge from the last vertex back to the first is traced on its own code path
+TEST(collision_footprint, test_supercover_closing_edge)
+{
+  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2D>(10, 10, 1.0, 0, 0, 0);
+  costmap->setCost(6, 3, nav2_costmap_2d::LETHAL_OBSTACLE);
+  const nav2_costmap_2d::Footprint footprint = {point(7.5, 4.5), point(2.5, 7.5), point(2.5, 2.5)};
+
+  EXPECT_EQ(supercoverCost(costmap, footprint, false), 0.0);
+  EXPECT_EQ(
+    supercoverCost(costmap, footprint, true),
+    static_cast<double>(nav2_costmap_2d::LETHAL_OBSTACLE));
+}
+
+// A rotated 0.6 x 0.4 m robot covers 74% of lethal cell (20, 20)
+TEST(collision_footprint, test_supercover_rotated_robot)
+{
+  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2D>(40, 40, 0.05, 0, 0, 0);
+  costmap->setCost(20, 20, nav2_costmap_2d::LETHAL_OBSTACLE);
+  const nav2_costmap_2d::Footprint robot =
+  {point(0.3, 0.2), point(-0.3, 0.2), point(-0.3, -0.2), point(0.3, -0.2)};
+  const double yaw = 15.0 * M_PI / 180.0;
+
+  nav2_costmap_2d::FootprintCollisionChecker<std::shared_ptr<nav2_costmap_2d::Costmap2D>>
+  collision_checker(costmap);
+  EXPECT_LT(
+    collision_checker.footprintCostAtPose(0.80, 1.16, yaw, robot),
+    static_cast<double>(nav2_costmap_2d::LETHAL_OBSTACLE));
+  collision_checker.setUseSupercover(true);
+  EXPECT_EQ(
+    collision_checker.footprintCostAtPose(0.80, 1.16, yaw, robot),
+    static_cast<double>(nav2_costmap_2d::LETHAL_OBSTACLE));
+}
+
+// Supercover does not over-report a lethal cell the edge never touches
+TEST(collision_footprint, test_supercover_untouched_cell_stays_free)
+{
+  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2D>(10, 10, 1.0, 0, 0, 0);
+  costmap->setCost(4, 2, nav2_costmap_2d::LETHAL_OBSTACLE);
+  const nav2_costmap_2d::Footprint footprint = {point(2.5, 2.5), point(7.5, 4.5), point(2.5, 7.5)};
+
+  EXPECT_EQ(supercoverCost(costmap, footprint, false), 0.0);
+  EXPECT_EQ(supercoverCost(costmap, footprint, true), 0.0);
+}
+
+// An edge through an exact cell corner counts both cells beside the corner
+TEST(collision_footprint, test_supercover_exact_corner)
+{
+  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2D>(10, 10, 1.0, 0, 0, 0);
+  costmap->setCost(3, 2, nav2_costmap_2d::LETHAL_OBSTACLE);
+  const nav2_costmap_2d::Footprint footprint = {point(2.5, 2.5), point(6.5, 6.5), point(2.5, 6.5)};
+
+  EXPECT_EQ(supercoverCost(costmap, footprint, false), 0.0);
+  EXPECT_EQ(
+    supercoverCost(costmap, footprint, true),
+    static_cast<double>(nav2_costmap_2d::LETHAL_OBSTACLE));
 }
