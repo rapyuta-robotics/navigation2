@@ -202,6 +202,22 @@ public:
     layers_->setFootprint(footprint_);
   }
 
+  void setFootprintPolygon(const std::vector<geometry_msgs::msg::Point> & footprint)
+  {
+    footprint_ = footprint;
+    layers_->setFootprint(footprint_);
+  }
+
+  void setUseSupercover(bool use_supercover)
+  {
+    collision_checker_->setUseSupercover(use_supercover);
+  }
+
+  bool costmapUsesSupercover()
+  {
+    return costmap_sub_->getCostmap()->getUseSupercover();
+  }
+
 protected:
   void setPose(double x, double y, double theta, const rclcpp::Time & stamp)
   {
@@ -351,6 +367,22 @@ TEST_F(TestNode, CollisionSpace)
 
   // Partially in obstacle
   ASSERT_EQ(collision_checker_->testPose(4.5, 4.5, 0), false);
+}
+
+TEST_F(TestNode, SupercoverCatchesTheLethalCellAnEdgeClips)
+{
+  auto point = [](double x, double y) {
+      geometry_msgs::msg::Point p;
+      p.x = x;
+      p.y = y;
+      return p;
+    };
+  // At (4.25, 4.25), cell edge (6,3)-(3,5) clips lethal (4,5), which Bresenham skips
+  collision_checker_->setFootprintPolygon({point(-1.0, -1.0), point(2.0, -1.0), point(-1.0, 1.0)});
+  ASSERT_TRUE(collision_checker_->testPose(4.25, 4.25, 0.0));
+  collision_checker_->setUseSupercover(true);
+  ASSERT_FALSE(collision_checker_->testPose(4.25, 4.25, 0.0));
+  EXPECT_TRUE(collision_checker_->costmapUsesSupercover());
 }
 
 int main(int argc, char ** argv)

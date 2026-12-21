@@ -141,6 +141,8 @@ void BehaviorServer::setupResourcesForBehaviorPlugins()
     }
   }
 
+  const bool use_supercover = declare_or_get_parameter("use_supercover", false);
+
   if (need_local_costmap) {
     local_costmap_sub_ = std::make_unique<nav2_costmap_2d::CostmapSubscriber>(
       shared_from_this(), local_costmap_topic);
@@ -150,6 +152,7 @@ void BehaviorServer::setupResourcesForBehaviorPlugins()
 
     local_collision_checker_ = std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
       *local_costmap_sub_, *local_footprint_sub_, get_name());
+    local_collision_checker_->setUseSupercover(use_supercover);
   }
 
   if (need_global_costmap) {
@@ -161,6 +164,7 @@ void BehaviorServer::setupResourcesForBehaviorPlugins()
 
     global_collision_checker_ = std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
       *global_costmap_sub_, *global_footprint_sub_, get_name());
+    global_collision_checker_->setUseSupercover(use_supercover);
   }
 }
 

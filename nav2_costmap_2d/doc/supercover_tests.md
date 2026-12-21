@@ -24,9 +24,23 @@ did not clear. No plugin change is needed. The scope is the whole costmap:
 - `local_costmap`: the controllers and their critics (for example RPP, MPPI, Graceful and DWB).
   This changes controller behavior: more poses near obstacles are rejected. Test it in simulation first.
 
-Not covered yet: servers that read a costmap from its topic through
-`CostmapTopicCollisionChecker` (behavior server, smoother server, docking and following). The
-topic does not carry the setting, so they keep Bresenham.
+Servers that read a costmap from its topic ignore this parameter because the topic does not carry it.
+Set `use_supercover` on each to match the costmap it reads. It is read once at configure, and
+`behavior_server` applies one value to both local and global checks. `docking_server` uses
+`controller.use_supercover` only when `controller.use_collision_detection` is on (the default).
+
+```yaml
+behavior_server:
+  ros__parameters:
+    use_supercover: true
+smoother_server:
+  ros__parameters:
+    use_supercover: true
+docking_server:
+  ros__parameters:
+    controller:
+      use_supercover: true
+```
 
 Code that owns a `Costmap2D` (for example in a unit test) sets it directly:
 

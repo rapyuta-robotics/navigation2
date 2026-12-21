@@ -92,6 +92,7 @@ double CostmapTopicCollisionChecker::scorePose(
   }
   auto costmap = collision_checker_.getCostmap();
   std::lock_guard<Costmap2D::mutex_t> costmap_lock(*costmap->getMutex());
+  costmap->setUseSupercover(use_supercover_);
 
   unsigned int cell_x, cell_y;
   if (!collision_checker_.worldToMap(pose.position.x, pose.position.y, cell_x, cell_y)) {
