@@ -232,13 +232,17 @@ inline ParameterT declare_or_get_parameter(
   const std::string & parameter_name,
   const ParameterDescriptor & parameter_descriptor = ParameterDescriptor())
 {
+  const std::string description = "Parameter " + parameter_name + " not in overrides";
   if (node->has_parameter(parameter_name)) {
-    return node->get_parameter(parameter_name).template get_value<ParameterT>();
+    try {
+      return node->get_parameter(parameter_name).template get_value<ParameterT>();
+    } catch (const rclcpp::exceptions::ParameterUninitializedException &) {
+      throw rclcpp::exceptions::InvalidParameterValueException(description.c_str());
+    }
   }
   auto param_type = rclcpp::ParameterValue{ParameterT{}}.get_type();
   auto parameter = node->declare_parameter(parameter_name, param_type, parameter_descriptor);
   if (parameter.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
-    std::string description = "Parameter " + parameter_name + " not in overrides";
     throw rclcpp::exceptions::InvalidParameterValueException(description.c_str());
   }
   return parameter.template get<ParameterT>();

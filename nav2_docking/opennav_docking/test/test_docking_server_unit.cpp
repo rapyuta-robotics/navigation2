@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include <chrono>
+#include <mutex>
 #include "gtest/gtest.h"
 #include "rclcpp/executors.hpp"
 #include "rclcpp/future_return_code.hpp"
@@ -51,6 +52,16 @@ public:
   std::optional<bool> getDockBackward()
   {
     return params_->dock_backwards;
+  }
+
+  Parameters * getParams()
+  {
+    return params_;
+  }
+
+  std::mutex & getParamMutex()
+  {
+    return param_handler_->getMutex();
   }
 };
 
@@ -147,6 +158,10 @@ TEST(DockingServerTests, testErrorExceptions)
     } else {
       EXPECT_TRUE(false);
     }
+    // Wait for the action callback to release the parameter mutex before the next set_parameter
+    {
+      std::lock_guard<std::mutex> lock(node->getParamMutex());
+    }
   }
 
   // Now for undocking
@@ -187,6 +202,9 @@ TEST(DockingServerTests, testErrorExceptions)
       }
     } else {
       EXPECT_TRUE(false);
+    }
+    {
+      std::lock_guard<std::mutex> lock(node->getParamMutex());
     }
   }
   node->on_deactivate(rclcpp_lifecycle::State());
@@ -269,7 +287,7 @@ TEST(DockingServerTests, generateGoalDockNoPlugin)
 
 TEST(DockingServerTests, testDynamicParams)
 {
-  auto node = std::make_shared<opennav_docking::DockingServer>();
+  auto node = std::make_shared<DockingServerShim>();
 
   // Setup 1 instance of the test failure dock & its plugin instance
   node->declare_parameter(
@@ -305,7 +323,10 @@ TEST(DockingServerTests, testDynamicParams)
       rclcpp::Parameter("base_frame", std::string("hi")),
       rclcpp::Parameter("fixed_frame", std::string("hi")),
       rclcpp::Parameter("max_retries", 7),
-      rclcpp::Parameter("rotation_angular_tolerance", 0.42)});
+      rclcpp::Parameter("rotation_angular_tolerance", 0.42),
+      rclcpp::Parameter("dock_approach_timeout", 12.0),
+      rclcpp::Parameter("rotate_to_dock_timeout", 4.0),
+      rclcpp::Parameter("dock_prestaging_tolerance", 0.75)});
 
   rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
 
@@ -317,6 +338,12 @@ TEST(DockingServerTests, testDynamicParams)
   EXPECT_EQ(node->get_parameter("fixed_frame").as_string(), std::string("hi"));
   EXPECT_EQ(node->get_parameter("max_retries").as_int(), 7);
   EXPECT_EQ(node->get_parameter("rotation_angular_tolerance").as_double(), 0.42);
+  EXPECT_EQ(node->get_parameter("dock_approach_timeout").as_double(), 12.0);
+  EXPECT_EQ(node->get_parameter("rotate_to_dock_timeout").as_double(), 4.0);
+  EXPECT_EQ(node->get_parameter("dock_prestaging_tolerance").as_double(), 0.75);
+  EXPECT_EQ(node->getParams()->dock_approach_timeout, 12.0);
+  EXPECT_EQ(node->getParams()->rotate_to_dock_timeout, 4.0);
+  EXPECT_EQ(node->getParams()->dock_prestaging_tolerance, 0.75);
 
   // Test setting invalid value
   results = rec_param->set_parameters_atomically(
@@ -423,6 +450,9 @@ TEST(DockingServerTests, ExceptionHandlingDuringDocking)
 
     auto result = future_result.get();
     EXPECT_EQ(result.code, rclcpp_action::ResultCode::ABORTED);
+    {
+      std::lock_guard<std::mutex> lock(node->getParamMutex());
+    }
   }
 
   node->on_deactivate(rclcpp_lifecycle::State());
@@ -528,6 +558,49 @@ TEST(DockingServerTests, HandlesPluginStartFailure)
   auto result = future_result.get();
   EXPECT_EQ(result.code, rclcpp_action::ResultCode::ABORTED);
   EXPECT_EQ(result.result->error_code, DockRobot::Result::FAILED_TO_DETECT_DOCK);
+
+  node->on_deactivate(rclcpp_lifecycle::State());
+  node->on_cleanup(rclcpp_lifecycle::State());
+  node->shutdown();
+}
+
+TEST(DockingServerTests, UndockWhenNotDockedSucceeds)
+{
+  auto node = std::make_shared<DockingServerShim>();
+  auto node_thread = nav2::NodeThread(node);
+  auto client_node = std::make_shared<rclcpp::Node>("test_client_undock_not_docked");
+
+  node->declare_parameter("docks", std::vector<std::string>{"test_dock"});
+  node->declare_parameter("test_dock.type", "test_plugin");
+  node->declare_parameter("test_dock.pose", std::vector<double>{0.0, 0.0, 0.0});
+  node->declare_parameter("dock_plugins", std::vector<std::string>{"test_plugin"});
+  node->declare_parameter("test_plugin.plugin", "opennav_docking::TestFailureDock");
+  node->declare_parameter("exception_to_throw", "");
+  // TestFailureDock reports not docked and not charging
+  node->declare_parameter("dock_action_called", false);
+
+  node->on_configure(rclcpp_lifecycle::State());
+  node->on_activate(rclcpp_lifecycle::State());
+
+  auto client = rclcpp_action::create_client<UndockRobot>(client_node, "undock_robot");
+  ASSERT_TRUE(client->wait_for_action_server(2s));
+
+  UndockRobot::Goal goal;
+  goal.dock_type = "test_plugin";
+
+  auto future_goal = client->async_send_goal(goal);
+  rclcpp::spin_until_future_complete(client_node, future_goal, 2s);
+  auto goal_handle = future_goal.get();
+  ASSERT_TRUE(goal_handle);
+
+  auto future_result = client->async_get_result(goal_handle);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(client_node, future_result, 5s),
+    rclcpp::FutureReturnCode::SUCCESS);
+
+  auto result = future_result.get();
+  EXPECT_EQ(result.code, rclcpp_action::ResultCode::SUCCEEDED);
+  EXPECT_TRUE(result.result->success);
 
   node->on_deactivate(rclcpp_lifecycle::State());
   node->on_cleanup(rclcpp_lifecycle::State());

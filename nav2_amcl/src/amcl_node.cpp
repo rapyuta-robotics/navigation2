@@ -68,6 +68,7 @@ AmclNode::AmclNode(const rclcpp::NodeOptions & options)
 
 AmclNode::~AmclNode()
 {
+  motion_model_.reset();
 }
 
 nav2::CallbackReturn
@@ -1576,6 +1577,13 @@ AmclNode::savePoseToFile()
     file << "z: " << pose.pose.pose.position.z << "\n";
     file << "yaw: " << tf2::getYaw(pose.pose.pose.orientation) << "\n";
     file.close();
+    if (file.fail()) {
+      RCLCPP_WARN(
+        get_logger(), "Failed to write pose file: %s",
+        tmp_path.c_str());
+      std::remove(tmp_path.c_str());
+      return;
+    }
 
     // Atomic rename
     if (std::rename(tmp_path.c_str(), saved_pose_filepath_.c_str()) != 0) {

@@ -123,6 +123,9 @@ TEST(DeclareOrGetParam, DeclareOrGetParam)
     got_exception = true;
   }
   EXPECT_TRUE(got_exception);
+  EXPECT_THROW(
+    declare_or_get_parameter<int>(node, "wololo"),
+    rclcpp::exceptions::InvalidParameterValueException);
 }
 
 TEST(GetPluginTypeParam, GetPluginTypeParam)
