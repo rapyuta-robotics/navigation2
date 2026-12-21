@@ -42,6 +42,7 @@
 #include <stdio.h>
 #include <limits.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -312,6 +313,24 @@ public:
   }
 
   /**
+   * @brief Set whether FootprintCollisionChecker traces edges with supercover (default false)
+   * @param use_supercover If true, check every cell an edge touches, not only the Bresenham cells
+   */
+  void setUseSupercover(bool use_supercover)
+  {
+    use_supercover_ = use_supercover;
+  }
+
+  /**
+   * @brief Get whether supercover footprint edge tracing is enabled
+   * @return True if enabled
+   */
+  bool getUseSupercover() const
+  {
+    return use_supercover_;
+  }
+
+  /**
    * @brief  Sets the cost of a convex polygon to a desired value
    * @param polygon The polygon to perform the operation on
    * @param cost_value The value to set costs to
@@ -485,6 +504,7 @@ protected:
 
 private:
   mutex_t * access_;
+  std::atomic<bool> use_supercover_{false};
 
 protected:
   unsigned int size_x_;

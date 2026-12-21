@@ -55,6 +55,8 @@ TEST(DynParamTestNode, testDynParamsSet)
 
   costmap->on_activate(rclcpp_lifecycle::State());
 
+  EXPECT_FALSE(costmap->getCostmap()->getUseSupercover());
+
   auto parameter_client = std::make_shared<rclcpp::AsyncParametersClient>(
     costmap->get_node_base_interface(), costmap->get_node_topics_interface(),
     costmap->get_node_graph_interface(),
@@ -75,6 +77,7 @@ TEST(DynParamTestNode, testDynParamsSet)
       "footprint",
       "[[-0.325, -0.325], [-0.325, 0.325], [0.325, 0.325], [0.46, 0.0], [0.325, -0.325]]"),
     rclcpp::Parameter("robot_base_frame", "test_frame"),
+    rclcpp::Parameter("use_supercover", true),
   });
 
   // Try setting robot_base_frame to an invalid frame, should be rejected
@@ -99,6 +102,8 @@ TEST(DynParamTestNode, testDynParamsSet)
     costmap->get_parameter("footprint").as_string(),
     "[[-0.325, -0.325], [-0.325, 0.325], [0.325, 0.325], [0.46, 0.0], [0.325, -0.325]]");
   EXPECT_EQ(costmap->get_parameter("robot_base_frame").as_string(), "test_frame");
+  EXPECT_TRUE(costmap->get_parameter("use_supercover").as_bool());
+  EXPECT_TRUE(costmap->getCostmap()->getUseSupercover());
 
   // Try setting publish frequency to 0, should be rejected
   auto results3 = parameter_client->set_parameters_atomically(

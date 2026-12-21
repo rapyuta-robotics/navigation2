@@ -1,45 +1,34 @@
 # Supercover footprint tracing
 
-Opt-in supercover tracing of footprint edges (`FootprintCollisionChecker::setUseSupercover`,
-`Costmap2D::convexFillCells(..., true)`): how to enable it, and the unit tests in
+Opt-in supercover tracing of footprint edges: how to enable it, and the unit tests in
 `test/unit/footprint_collision_checker_test.cpp` that show where it differs from Bresenham.
 
 ## How to enable
 
-Supercover is off by default and has no ROS parameter of its own: the code that owns a
-`FootprintCollisionChecker` turns it on, before the first check (for example in `configure()`).
-The setting is not synchronized with checks running on another thread.
-
-```cpp
-#include "nav2_costmap_2d/footprint_collision_checker.hpp"
-
-// configure(): create the checker and opt in
-collision_checker_ = std::make_unique<
-  nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D *>>(
-  costmap_ros_->getCostmap());
-collision_checker_->setUseSupercover(true);
-
-// Each check now traces every footprint edge with supercover
-const double cost = collision_checker_->footprintCostAtPose(
-  x, y, yaw, costmap_ros_->getRobotFootprint());
-const bool in_collision = cost >= nav2_costmap_2d::LETHAL_OBSTACLE;
-```
-
-A plugin can expose it as a parameter, with Bresenham as the default. No Nav2 plugin reads
-`use_supercover` yet: the YAML below applies only to a plugin that declares it like this.
-
-```cpp
-const bool use_supercover =
-  node->declare_or_get_parameter(plugin_name_ + ".use_supercover", false);
-collision_checker_->setUseSupercover(use_supercover);
-```
+Set `use_supercover` on a costmap (default `false`). It can also be changed at runtime.
 
 ```yaml
-controller_server:
-  ros__parameters:
-    FollowPath:
+global_costmap:
+  global_costmap:
+    ros__parameters:
       use_supercover: true
 ```
+
+Every `FootprintCollisionChecker` that reads this costmap then traces each footprint edge with
+supercover. No plugin change is needed. The scope is the whole costmap:
+
+- `global_costmap`: the planners (for example Smac Hybrid-A* and Lattice) and `IsPathValid`.
+- `local_costmap`: the controllers and their critics (for example RPP, MPPI and Graceful).
+  This changes controller behavior: more poses near obstacles are rejected. Test it in simulation first.
+
+Code that owns a `Costmap2D` (for example in a unit test) sets it directly:
+
+```cpp
+costmap->setUseSupercover(true);
+```
+
+Not covered: `CostmapTopicCollisionChecker` (used by behaviors) rebuilds its costmap from the
+costmap topic, which does not carry this setting.
 
 To rasterize a polygon with a supercover outline, pass `true` as the last argument:
 
@@ -53,7 +42,7 @@ costmap->polygonOutlineCells(polygon, outline, true);  // outline only
 
 In each picture the yellow line is the footprint, brown cells are the cells Bresenham checks along the outline,
 green cells are the extra cells supercover checks, and the hatched cell is lethal.
-A check reports `LETHAL_OBSTACLE` (254) only if one of the cells it checks is lethal.
+In these tests the footprint is inside the map, so a check reports `LETHAL_OBSTACLE` (254) only if one of the cells it checks is lethal.
 
 | Test | Bresenham | Supercover |
 |---|---|---|
@@ -76,6 +65,7 @@ so this test fails if supercover is applied in the loop only.
 
 A 0.6 m x 0.4 m robot at (0.80, 1.16), yaw 15 degrees, on a 5 cm costmap, checked with `footprintCostAtPose`.
 The robot covers 74% of lethal cell (20, 20), but Bresenham does not check that cell.
+Supercover finds it on the edge between the cell-snapped vertices.
 
 ## Untouched cell
 

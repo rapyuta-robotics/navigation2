@@ -145,6 +145,7 @@ Costmap2DROS::on_configure(const rclcpp_lifecycle::State & /*state*/)
   // Create the costmap itself
   layered_costmap_ = std::make_unique<LayeredCostmap>(
     global_frame_, rolling_window_, track_unknown_space_);
+  layered_costmap_->getCostmap()->setUseSupercover(use_supercover_);
 
   if (!layered_costmap_->isSizeLocked()) {
     layered_costmap_->resizeMap(
@@ -386,6 +387,7 @@ Costmap2DROS::getParameters()
   always_send_full_costmap_ = declare_or_get_parameter(
     "always_send_full_costmap", false);
   map_vis_z_ = declare_or_get_parameter("map_vis_z", 0.0);
+  use_supercover_ = declare_or_get_parameter("use_supercover", false);
   footprint_padding_ = declare_or_get_parameter("footprint_padding", 0.01f);
   rcl_interfaces::msg::ParameterDescriptor padding_type_descriptor;
   padding_type_descriptor.read_only = true;
@@ -912,6 +914,11 @@ Costmap2DROS::updateParametersCallback(const std::vector<rclcpp::Parameter> & pa
       } else if (param_name == "origin_y") {
         resize_map = true;
         origin_y_ = parameter.as_double();
+      }
+    } else if (param_type == ParameterType::PARAMETER_BOOL) {
+      if (param_name == "use_supercover") {
+        use_supercover_ = parameter.as_bool();
+        layered_costmap_->getCostmap()->setUseSupercover(use_supercover_);
       }
     } else if (param_type == ParameterType::PARAMETER_INTEGER) {
       if (param_name == "width") {

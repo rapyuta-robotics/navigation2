@@ -222,6 +222,7 @@ Costmap2D & Costmap2D::operator=(const Costmap2D & map)
   origin_x_ = map.origin_x_;
   origin_y_ = map.origin_y_;
   default_value_ = map.default_value_;
+  use_supercover_ = map.use_supercover_.load();
 
   // initialize our various maps
   initMaps(size_x_, size_y_);

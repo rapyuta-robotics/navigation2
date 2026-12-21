@@ -72,15 +72,6 @@ public:
   */
   void setCostmap(CostmapT costmap);
   /**
-  * @brief Check every cell an edge touches, not only Bresenham cells (default false).
-  * Set it before use, e.g. in configure(); it is not synchronized with collision checks.
-  * @param use_supercover Enable supercover edge tracing
-  */
-  void setUseSupercover(bool use_supercover)
-  {
-    use_supercover_ = use_supercover;
-  }
-  /**
   * @brief Get the current costmap object
   */
   CostmapT getCostmap()
@@ -94,8 +85,6 @@ protected:
 private:
   template<typename LineIteratorT>
   double lineCostWith(int x0, int x1, int y0, int y1) const;
-
-  bool use_supercover_{false};
 };
 
 }  // namespace nav2_costmap_2d

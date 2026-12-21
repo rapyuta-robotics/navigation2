@@ -94,7 +94,7 @@ double FootprintCollisionChecker<CostmapT>::footprintCost(const Footprint & foot
 template<typename CostmapT>
 double FootprintCollisionChecker<CostmapT>::lineCost(int x0, int x1, int y0, int y1) const
 {
-  if (use_supercover_) {
+  if (costmap_->getUseSupercover()) {
     return lineCostWith<nav2_util::SupercoverLineIterator>(x0, x1, y0, y1);
   }
   return lineCostWith<nav2_util::LineIterator>(x0, x1, y0, y1);

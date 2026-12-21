@@ -307,7 +307,7 @@ TEST(collision_footprint, test_supercover_finds_clipped_cell)
   nav2_costmap_2d::FootprintCollisionChecker<std::shared_ptr<nav2_costmap_2d::Costmap2D>>
   collision_checker(costmap);
   EXPECT_EQ(collision_checker.footprintCost(footprint), 0.0);
-  collision_checker.setUseSupercover(true);
+  costmap->setUseSupercover(true);
   EXPECT_EQ(
     collision_checker.footprintCost(footprint),
     static_cast<double>(nav2_costmap_2d::LETHAL_OBSTACLE));
@@ -372,7 +372,7 @@ double supercoverCost(
 {
   nav2_costmap_2d::FootprintCollisionChecker<std::shared_ptr<nav2_costmap_2d::Costmap2D>>
   collision_checker(costmap);
-  collision_checker.setUseSupercover(supercover);
+  costmap->setUseSupercover(supercover);
   return collision_checker.footprintCost(footprint);
 }
 }  // namespace
@@ -427,10 +427,19 @@ TEST(collision_footprint, test_supercover_rotated_robot)
   EXPECT_LT(
     collision_checker.footprintCostAtPose(0.80, 1.16, yaw, robot),
     static_cast<double>(nav2_costmap_2d::LETHAL_OBSTACLE));
-  collision_checker.setUseSupercover(true);
+  costmap->setUseSupercover(true);
   EXPECT_EQ(
     collision_checker.footprintCostAtPose(0.80, 1.16, yaw, robot),
     static_cast<double>(nav2_costmap_2d::LETHAL_OBSTACLE));
+}
+
+TEST(collision_footprint, test_supercover_setting_is_copied)
+{
+  nav2_costmap_2d::Costmap2D costmap(10, 10, 1.0, 0, 0, 0);
+  EXPECT_FALSE(costmap.getUseSupercover());
+  costmap.setUseSupercover(true);
+  const nav2_costmap_2d::Costmap2D copy(costmap);
+  EXPECT_TRUE(copy.getUseSupercover());
 }
 
 // Supercover does not over-report a lethal cell the edge never touches
