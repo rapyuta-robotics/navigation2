@@ -348,6 +348,32 @@ TEST(SmootherConfigTest, testingConfigureSuccessWithDefaultPlugin)
   SUCCEED();
 }
 
+// Keeps the collision checker that SmootherServer::on_configure builds
+class SupercoverSmootherServer : public nav2_smoother::SmootherServer
+{
+public:
+  using nav2_smoother::SmootherServer::SmootherServer;
+
+  std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> collisionChecker()
+  {
+    return collision_checker_;
+  }
+};
+
+TEST(SmootherConfigTest, testingUseSupercoverReachesCollisionChecker)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"use_supercover", true}});
+  auto smoother_server = std::make_shared<SupercoverSmootherServer>(options);
+  ASSERT_EQ(smoother_server->configure().id(), 2);  // 1 on failure, 2 on success
+
+  ASSERT_NE(smoother_server->collisionChecker(), nullptr);
+  EXPECT_TRUE(smoother_server->collisionChecker()->getUseSupercover());
+
+  smoother_server->cleanup();
+  smoother_server->shutdown();
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);

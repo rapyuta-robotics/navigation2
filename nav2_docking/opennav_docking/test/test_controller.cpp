@@ -59,6 +59,11 @@ public:
   {
     dock_collision_threshold_ = tolerance;
   }
+
+  bool collisionCheckerUsesSupercover() const
+  {
+    return collision_checker_->getUseSupercover();
+  }
 };
 
 class TestCollisionChecker : public nav2::LifecycleNode
@@ -561,6 +566,18 @@ TEST(ControllerTests, CollisionCheckerUndockForward) {
   EXPECT_FALSE(controller->isTrajectoryCollisionFree(staging_pose, false, false));
 
   collision_tester->deactivate();
+}
+
+TEST(ControllerTests, UseSupercoverReachesCollisionChecker) {
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"controller.use_supercover", true}});
+  auto node = std::make_shared<nav2::LifecycleNode>("test", options);
+  auto tf = nav2::create_transform_buffer(node);
+
+  auto controller = std::make_unique<ControllerFixture>(
+    node, tf, "test_base_frame", "test_base_frame");
+  EXPECT_TRUE(controller->collisionCheckerUsesSupercover());
+  controller.reset();
 }
 
 TEST(ControllerTests, RotateToHeading) {

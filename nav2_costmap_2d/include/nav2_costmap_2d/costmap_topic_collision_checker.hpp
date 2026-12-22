@@ -94,6 +94,15 @@ public:
     use_supercover_ = use_supercover;
   }
 
+  /**
+   * @brief Get whether supercover edge tracing is enabled
+   * @return True if every cell a footprint edge touches is checked
+   */
+  bool getUseSupercover() const
+  {
+    return use_supercover_;
+  }
+
 protected:
   /**
    * @brief Get a footprint at a set pose

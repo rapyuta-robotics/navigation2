@@ -24,12 +24,14 @@
 
 #include "geometry_msgs/msg/twist_stamped.hpp"
 #include "gtest/gtest.h"
+#include "lifecycle_msgs/msg/state.hpp"
 #include "rclcpp/executors.hpp"
 #include "rclcpp/future_return_code.hpp"
 #include "rclcpp/node_options.hpp"
 #include "rclcpp/utilities.hpp"
 
 #include "rclcpp_action/rclcpp_action.hpp"
+#include "nav2_behaviors/behavior_server.hpp"
 #include "nav2_behaviors/timed_behavior.hpp"
 #include "nav2_msgs/action/dummy_behavior.hpp"
 #include "nav2_ros_common/subscription.hpp"
@@ -404,6 +406,32 @@ TEST_F(BehaviorTest, testingDeactivateWithoutMotion)
   deactivateRunningBehavior();
   ASSERT_TRUE(waitFor([this] {return !velocities_.empty();}, 100ms));
   EXPECT_EQ(velocities_.back(), 0.0);
+}
+
+// Exposes the collision checker the server builds for its behaviors
+class SupercoverBehaviorServer : public behavior_server::BehaviorServer
+{
+public:
+  using behavior_server::BehaviorServer::BehaviorServer;
+
+  std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> localCollisionChecker()
+  {
+    return local_collision_checker_;
+  }
+};
+
+TEST(BehaviorServerTest, testingUseSupercoverReachesCollisionChecker)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"use_supercover", true}});
+  auto server = std::make_shared<SupercoverBehaviorServer>(options);
+  ASSERT_EQ(server->configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+
+  ASSERT_NE(server->localCollisionChecker(), nullptr);
+  EXPECT_TRUE(server->localCollisionChecker()->getUseSupercover());
+
+  server->cleanup();
+  server->shutdown();
 }
 
 int main(int argc, char ** argv)
