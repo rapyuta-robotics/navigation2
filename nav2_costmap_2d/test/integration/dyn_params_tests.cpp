@@ -206,7 +206,7 @@ TEST(DynParamTestNode, testUseSupercoverAtConfigure)
   costmap->on_shutdown(rclcpp_lifecycle::State());
 }
 
-// Footprint cost on the combined costmap, as a controller reads it
+// Checks a copy if `supercover` differs, leaving the costmap's flag untouched
 double combinedFootprintCost(nav2_costmap_2d::Costmap2DROS & costmap, bool supercover)
 {
   nav2_costmap_2d::Costmap2D * master = costmap.getCostmap();
@@ -237,8 +237,7 @@ bool waitUntil(Predicate predicate)
 TEST(DynParamTestNode, testUseSupercoverWaitsForUpdate)
 {
   rclcpp::NodeOptions options;
-  // Robot at the origin; the edge (7.5, 4.5)-(2.5, 2.5) clips cell (6, 3), which only supercover
-  // checks and clears
+  // Edge (7.5, 4.5)-(2.5, 2.5) clips cell (6, 3), which only supercover checks and clears
   options.arguments(
     {"--ros-args", "-p", "plugins:=[obstacle_layer]",
       "-p", "obstacle_layer.plugin:='nav2_costmap_2d::ObstacleLayer'",
@@ -278,10 +277,9 @@ TEST(DynParamTestNode, testUseSupercoverWaitsForUpdate)
   ASSERT_TRUE(waitUntil([&]() {return master_cost() == nav2_costmap_2d::LETHAL_OBSTACLE;}));
   const double lethal = nav2_costmap_2d::LETHAL_OBSTACLE;
   EXPECT_LT(combinedFootprintCost(*costmap, false), lethal);
-  // The hazard: supercover checks on this content would hit the robot's own pose
+  // Supercover checks on Bresenham clearing would collide at the robot's own pose
   EXPECT_EQ(combinedFootprintCost(*costmap, true), lethal);
 
-  // Paused, so no update runs
   costmap->pause();
   ASSERT_TRUE(costmap->set_parameter(rclcpp::Parameter("use_supercover", true)).successful);
   EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), costmap_layers);
