@@ -504,7 +504,6 @@ protected:
 
 private:
   mutex_t * access_;
-  std::atomic<bool> use_supercover_{false};
 
 protected:
   unsigned int size_x_;
@@ -557,6 +556,10 @@ protected:
     std::vector<MapLocation> & cells_;
   };
   // *INDENT-ON*
+
+private:
+  // Last member, so the members above keep their offsets
+  std::atomic<bool> use_supercover_{false};
 };
 }  // namespace nav2_costmap_2d
 
