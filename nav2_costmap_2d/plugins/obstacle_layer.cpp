@@ -394,6 +394,7 @@ ObstacleLayer::laserScanCallback(
   cloud.header = message->header;
 
   // project the scan into a point cloud
+  std::unique_lock<std::mutex> projector_lock(projector_mutex_);
   try {
     projector_.transformLaserScanToPointCloud(message->header.frame_id, *message, cloud, *tf_);
   } catch (tf2::TransformException & ex) {
@@ -411,6 +412,7 @@ ObstacleLayer::laserScanCallback(
       ex.what());
     return;
   }
+  projector_lock.unlock();
 
   // buffer the point cloud
   buffer->lock();
@@ -438,6 +440,7 @@ ObstacleLayer::laserScanValidInfCallback(
   cloud.header = message.header;
 
   // project the scan into a point cloud
+  std::unique_lock<std::mutex> projector_lock(projector_mutex_);
   try {
     projector_.transformLaserScanToPointCloud(message.header.frame_id, message, cloud, *tf_);
   } catch (tf2::TransformException & ex) {
@@ -454,6 +457,7 @@ ObstacleLayer::laserScanValidInfCallback(
       ex.what());
     return;
   }
+  projector_lock.unlock();
 
   // buffer the point cloud
   buffer->lock();
