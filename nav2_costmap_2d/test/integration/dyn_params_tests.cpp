@@ -27,6 +27,7 @@
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 #include "nav2_costmap_2d/costmap_layer.hpp"
 #include "nav2_costmap_2d/footprint.hpp"
+#include "nav2_costmap_2d/footprint_collision_checker.hpp"
 #include "nav2_ros_common/tf2_factories.hpp"
 
 class DynParamTestNode
@@ -36,7 +37,6 @@ public:
   ~DynParamTestNode() {}
 };
 
-// Exposes the costmap executor so a test can wait until its thread spins
 class SpinWaitCostmap : public nav2_costmap_2d::Costmap2DROS
 {
 public:
@@ -206,10 +206,48 @@ TEST(DynParamTestNode, testUseSupercoverAtConfigure)
   costmap->on_shutdown(rclcpp_lifecycle::State());
 }
 
+// Footprint cost on the combined costmap, as a controller reads it
+double combinedFootprintCost(nav2_costmap_2d::Costmap2DROS & costmap, bool supercover)
+{
+  nav2_costmap_2d::Costmap2D * master = costmap.getCostmap();
+  std::lock_guard<nav2_costmap_2d::Costmap2D::mutex_t> lock(*master->getMutex());
+  if (supercover == master->getUseSupercover()) {
+    nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D *> checker(master);
+    return checker.footprintCost(costmap.getRobotFootprint());
+  }
+  nav2_costmap_2d::Costmap2D copy(*master);
+  copy.setUseSupercover(supercover);
+  nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D *> checker(&copy);
+  return checker.footprintCost(costmap.getRobotFootprint());
+}
+
+template<typename Predicate>
+bool waitUntil(Predicate predicate)
+{
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!predicate()) {
+    if (std::chrono::steady_clock::now() > deadline) {
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return true;
+}
+
 TEST(DynParamTestNode, testUseSupercoverWaitsForUpdate)
 {
+  rclcpp::NodeOptions options;
+  // Robot at the origin; the edge (7.5, 4.5)-(2.5, 2.5) clips cell (6, 3), which only supercover
+  // checks and clears
+  options.arguments(
+    {"--ros-args", "-p", "plugins:=[obstacle_layer]",
+      "-p", "obstacle_layer.plugin:='nav2_costmap_2d::ObstacleLayer'",
+      "-p", "resolution:=1.0", "-p", "width:=10", "-p", "height:=10",
+      "-p", "footprint:='[[2.5, 2.5], [7.5, 4.5], [2.5, 7.5]]'", "-p", "footprint_padding:=0.0",
+      "-p", "initial_transform_timeout:=5.0"});
   auto node = std::make_shared<nav2::LifecycleNode>("supercover_order_tester");
-  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("supercover_order_costmap");
+  auto costmap = std::make_shared<SpinWaitCostmap>(
+    "supercover_order_costmap", "/", false, options);
   costmap->on_configure(rclcpp_lifecycle::State());
 
   nav2::TransformBroadcaster::SharedPtr tf_broadcaster =
@@ -220,42 +258,57 @@ TEST(DynParamTestNode, testUseSupercoverWaitsForUpdate)
   t.child_frame_id = "base_link";
   tf_broadcaster->sendTransform(t);
 
-  costmap->on_activate(rclcpp_lifecycle::State());
+  ASSERT_EQ(costmap->on_activate(rclcpp_lifecycle::State()), nav2::CallbackReturn::SUCCESS);
   int costmap_layers = 0;
   ASSERT_EQ(layersUsingSupercover(*costmap, costmap_layers), 0);
-  ASSERT_GT(costmap_layers, 0);
+  ASSERT_EQ(costmap_layers, 1);
 
-  // No update runs while paused: the layers switch, the combined costmap waits
+  auto obstacle_layer = std::dynamic_pointer_cast<nav2_costmap_2d::CostmapLayer>(
+    costmap->getLayeredCostmap()->getPlugins()->front());
+  ASSERT_NE(obstacle_layer, nullptr);
+  {
+    std::lock_guard<nav2_costmap_2d::Costmap2D::mutex_t> lock(*obstacle_layer->getMutex());
+    obstacle_layer->setCost(6, 3, nav2_costmap_2d::LETHAL_OBSTACLE);
+  }
+  auto master_cost = [&costmap]() {
+      std::lock_guard<nav2_costmap_2d::Costmap2D::mutex_t> lock(
+        *costmap->getCostmap()->getMutex());
+      return costmap->getCostmap()->getCost(6, 3);
+    };
+  ASSERT_TRUE(waitUntil([&]() {return master_cost() == nav2_costmap_2d::LETHAL_OBSTACLE;}));
+  const double lethal = nav2_costmap_2d::LETHAL_OBSTACLE;
+  EXPECT_LT(combinedFootprintCost(*costmap, false), lethal);
+  // The hazard: supercover checks on this content would hit the robot's own pose
+  EXPECT_EQ(combinedFootprintCost(*costmap, true), lethal);
+
+  // Paused, so no update runs
   costmap->pause();
   ASSERT_TRUE(costmap->set_parameter(rclcpp::Parameter("use_supercover", true)).successful);
   EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), costmap_layers);
   EXPECT_FALSE(costmap->getCostmap()->getUseSupercover());
+  EXPECT_LT(combinedFootprintCost(*costmap, costmap->getCostmap()->getUseSupercover()), lethal);
 
   costmap->resume();
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  while (!costmap->getCostmap()->getUseSupercover() &&
-    std::chrono::steady_clock::now() < deadline)
-  {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  EXPECT_TRUE(costmap->getCostmap()->getUseSupercover());
+  EXPECT_TRUE(waitUntil([&]() {return costmap->getCostmap()->getUseSupercover();}));
+  EXPECT_EQ(master_cost(), nav2_costmap_2d::FREE_SPACE);
+  EXPECT_LT(combinedFootprintCost(*costmap, true), lethal);
 
-  // Disabling applies at once
   costmap->pause();
   ASSERT_TRUE(costmap->set_parameter(rclcpp::Parameter("use_supercover", false)).successful);
   EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), 0);
   EXPECT_FALSE(costmap->getCostmap()->getUseSupercover());
   costmap->resume();
 
-  // A value set while inactive is applied on activation, which waits for an update
+  // on_activate() returns only after the first update
   costmap->on_deactivate(rclcpp_lifecycle::State());
   ASSERT_TRUE(costmap->set_parameter(rclcpp::Parameter("use_supercover", true)).successful);
   EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), 0);
-  costmap->on_activate(rclcpp_lifecycle::State());
+  ASSERT_EQ(costmap->on_activate(rclcpp_lifecycle::State()), nav2::CallbackReturn::SUCCESS);
   EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), costmap_layers);
   EXPECT_TRUE(costmap->getCostmap()->getUseSupercover());
 
   costmap->on_deactivate(rclcpp_lifecycle::State());
+  ASSERT_TRUE(costmap->waitForExecutorSpin(std::chrono::seconds(5)));
   costmap->on_cleanup(rclcpp_lifecycle::State());
   costmap->on_shutdown(rclcpp_lifecycle::State());
 }
