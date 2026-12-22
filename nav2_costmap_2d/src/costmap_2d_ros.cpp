@@ -302,7 +302,7 @@ Costmap2DROS::on_activate(const rclcpp_lifecycle::State & /*state*/)
     layer_pub->on_activate();
   }
 
-  // Picks up a value set while inactive, when no callback runs; start() runs the first update
+  // No callback runs while inactive; start() runs the first update
   use_supercover_ = get_parameter("use_supercover").as_bool();
   applyUseSupercover(true);
 
@@ -395,9 +395,9 @@ Costmap2DROS::applyUseSupercover(bool wait_for_update)
       }
     }
   }
-  // Until the layers clear the footprint with supercover, the combined costmap still holds
-  // the Bresenham clearing, so enabling it there waits for the next updateMap()
+  // The combined costmap holds Bresenham clearing until the next updateMap(), so wait to enable it
   Costmap2D * master = layered_costmap_->getCostmap();
+  std::lock_guard<Costmap2D::mutex_t> lock(*master->getMutex());
   if (use_supercover_ && wait_for_update && !master->getUseSupercover()) {
     supercover_pending_ = true;
   } else {
@@ -680,6 +680,7 @@ Costmap2DROS::updateMap()
       const double yaw = tf2::getYaw(pose.pose.orientation);
       layered_costmap_->updateMap(x, y, yaw);
       if (supercover_pending_.exchange(false)) {
+        std::lock_guard<Costmap2D::mutex_t> lock(*layered_costmap_->getCostmap()->getMutex());
         layered_costmap_->getCostmap()->setUseSupercover(true);
       }
 

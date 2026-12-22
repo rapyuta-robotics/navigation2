@@ -6,8 +6,7 @@ Opt-in supercover tracing of footprint edges: how to enable it, and the unit tes
 ## How to enable
 
 Set `use_supercover` on a costmap (default `false`). It can also be changed while the costmap is active.
-When it is turned on, the layers switch at once and footprint checks on the combined costmap
-switch after the next map update; turning it off applies at once.
+Enabling it reaches footprint checks on the combined costmap after the next map update; disabling applies at once.
 
 ```yaml
 global_costmap:
