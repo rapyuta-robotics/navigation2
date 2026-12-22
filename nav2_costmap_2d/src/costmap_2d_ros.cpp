@@ -193,7 +193,7 @@ Costmap2DROS::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
     RCLCPP_INFO(get_logger(), "Initialized costmap filter \"%s\"", filter_names_[i].c_str());
   }
-  applyUseSupercover();
+  applyUseSupercover(false);
 
   // Create the publishers and subscribers
   if (subscribe_to_stamped_footprint_) {
@@ -302,6 +302,10 @@ Costmap2DROS::on_activate(const rclcpp_lifecycle::State & /*state*/)
     layer_pub->on_activate();
   }
 
+  // Picks up a value set while inactive, when no callback runs; start() runs the first update
+  use_supercover_ = get_parameter("use_supercover").as_bool();
+  applyUseSupercover(true);
+
   // Create a thread to handle updating the map
   stopped_ = true;  // to active plugins
   stop_updates_ = false;
@@ -381,9 +385,8 @@ Costmap2DROS::on_shutdown(const rclcpp_lifecycle::State &)
 }
 
 void
-Costmap2DROS::applyUseSupercover()
+Costmap2DROS::applyUseSupercover(bool wait_for_update)
 {
-  layered_costmap_->getCostmap()->setUseSupercover(use_supercover_);
   for (auto * layers : {layered_costmap_->getPlugins(), layered_costmap_->getFilters()}) {
     for (auto & layer : *layers) {
       auto costmap_layer = std::dynamic_pointer_cast<CostmapLayer>(layer);
@@ -391,6 +394,15 @@ Costmap2DROS::applyUseSupercover()
         costmap_layer->setUseSupercover(use_supercover_);
       }
     }
+  }
+  // Until the layers clear the footprint with supercover, the combined costmap still holds
+  // the Bresenham clearing, so enabling it there waits for the next updateMap()
+  Costmap2D * master = layered_costmap_->getCostmap();
+  if (use_supercover_ && wait_for_update && !master->getUseSupercover()) {
+    supercover_pending_ = true;
+  } else {
+    supercover_pending_ = false;
+    master->setUseSupercover(use_supercover_);
   }
 }
 
@@ -667,6 +679,9 @@ Costmap2DROS::updateMap()
       const double & y = pose.pose.position.y;
       const double yaw = tf2::getYaw(pose.pose.orientation);
       layered_costmap_->updateMap(x, y, yaw);
+      if (supercover_pending_.exchange(false)) {
+        layered_costmap_->getCostmap()->setUseSupercover(true);
+      }
 
       auto footprint = std::make_unique<geometry_msgs::msg::PolygonStamped>();
       footprint->header = pose.header;
@@ -932,7 +947,7 @@ Costmap2DROS::updateParametersCallback(const std::vector<rclcpp::Parameter> & pa
     } else if (param_type == ParameterType::PARAMETER_BOOL) {
       if (param_name == "use_supercover") {
         use_supercover_ = parameter.as_bool();
-        applyUseSupercover();
+        applyUseSupercover(true);
       }
     } else if (param_type == ParameterType::PARAMETER_INTEGER) {
       if (param_name == "width") {

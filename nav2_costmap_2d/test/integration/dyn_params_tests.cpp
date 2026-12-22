@@ -206,6 +206,60 @@ TEST(DynParamTestNode, testUseSupercoverAtConfigure)
   costmap->on_shutdown(rclcpp_lifecycle::State());
 }
 
+TEST(DynParamTestNode, testUseSupercoverWaitsForUpdate)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("supercover_order_tester");
+  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("supercover_order_costmap");
+  costmap->on_configure(rclcpp_lifecycle::State());
+
+  nav2::TransformBroadcaster::SharedPtr tf_broadcaster =
+    nav2::create_transform_broadcaster(node);
+  geometry_msgs::msg::TransformStamped t;
+  t.header.stamp = node->get_clock()->now();
+  t.header.frame_id = "map";
+  t.child_frame_id = "base_link";
+  tf_broadcaster->sendTransform(t);
+
+  costmap->on_activate(rclcpp_lifecycle::State());
+  int costmap_layers = 0;
+  ASSERT_EQ(layersUsingSupercover(*costmap, costmap_layers), 0);
+  ASSERT_GT(costmap_layers, 0);
+
+  // No update runs while paused: the layers switch, the combined costmap waits
+  costmap->pause();
+  ASSERT_TRUE(costmap->set_parameter(rclcpp::Parameter("use_supercover", true)).successful);
+  EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), costmap_layers);
+  EXPECT_FALSE(costmap->getCostmap()->getUseSupercover());
+
+  costmap->resume();
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!costmap->getCostmap()->getUseSupercover() &&
+    std::chrono::steady_clock::now() < deadline)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_TRUE(costmap->getCostmap()->getUseSupercover());
+
+  // Disabling applies at once
+  costmap->pause();
+  ASSERT_TRUE(costmap->set_parameter(rclcpp::Parameter("use_supercover", false)).successful);
+  EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), 0);
+  EXPECT_FALSE(costmap->getCostmap()->getUseSupercover());
+  costmap->resume();
+
+  // A value set while inactive is applied on activation, which waits for an update
+  costmap->on_deactivate(rclcpp_lifecycle::State());
+  ASSERT_TRUE(costmap->set_parameter(rclcpp::Parameter("use_supercover", true)).successful);
+  EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), 0);
+  costmap->on_activate(rclcpp_lifecycle::State());
+  EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), costmap_layers);
+  EXPECT_TRUE(costmap->getCostmap()->getUseSupercover());
+
+  costmap->on_deactivate(rclcpp_lifecycle::State());
+  costmap->on_cleanup(rclcpp_lifecycle::State());
+  costmap->on_shutdown(rclcpp_lifecycle::State());
+}
+
 TEST(DynParamTestNode, testDynFootprintReplacesRadius)
 {
   auto node = std::make_shared<nav2::LifecycleNode>("dyn_footprint_tester");
