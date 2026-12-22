@@ -348,7 +348,6 @@ TEST(SmootherConfigTest, testingConfigureSuccessWithDefaultPlugin)
   SUCCEED();
 }
 
-// Keeps the collision checker that SmootherServer::on_configure builds
 class SupercoverSmootherServer : public nav2_smoother::SmootherServer
 {
 public:
@@ -365,7 +364,7 @@ TEST(SmootherConfigTest, testingUseSupercoverReachesCollisionChecker)
   rclcpp::NodeOptions options;
   options.parameter_overrides({{"use_supercover", true}});
   auto smoother_server = std::make_shared<SupercoverSmootherServer>(options);
-  ASSERT_EQ(smoother_server->configure().id(), 2);  // 1 on failure, 2 on success
+  ASSERT_EQ(smoother_server->configure().id(), 2);
 
   ASSERT_NE(smoother_server->collisionChecker(), nullptr);
   EXPECT_TRUE(smoother_server->collisionChecker()->getUseSupercover());

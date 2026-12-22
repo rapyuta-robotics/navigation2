@@ -408,15 +408,44 @@ TEST_F(BehaviorTest, testingDeactivateWithoutMotion)
   EXPECT_EQ(velocities_.back(), 0.0);
 }
 
-// Exposes the collision checker the server builds for its behaviors
+// No built-in behavior uses the global costmap
+class GlobalCostmapBehavior : public nav2_core::Behavior
+{
+public:
+  void configure(
+    const nav2::LifecycleNode::WeakPtr &, const std::string &, nav2::TransformBuffer::SharedPtr,
+    std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker>,
+    std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker>) override {}
+  void cleanup() override {}
+  void activate() override {}
+  void deactivate() override {}
+  nav2_core::CostmapInfoType getResourceInfo() override
+  {
+    return nav2_core::CostmapInfoType::BOTH;
+  }
+};
+
 class SupercoverBehaviorServer : public behavior_server::BehaviorServer
 {
 public:
   using behavior_server::BehaviorServer::BehaviorServer;
 
+  void addGlobalCostmapBehavior()
+  {
+    behaviors_.push_back(
+      pluginlib::UniquePtr<nav2_core::Behavior>(
+        new GlobalCostmapBehavior, [](nav2_core::Behavior * behavior) {delete behavior;}));
+    setupResourcesForBehaviorPlugins();
+  }
+
   std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> localCollisionChecker()
   {
     return local_collision_checker_;
+  }
+
+  std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> globalCollisionChecker()
+  {
+    return global_collision_checker_;
   }
 };
 
@@ -429,6 +458,10 @@ TEST(BehaviorServerTest, testingUseSupercoverReachesCollisionChecker)
 
   ASSERT_NE(server->localCollisionChecker(), nullptr);
   EXPECT_TRUE(server->localCollisionChecker()->getUseSupercover());
+
+  server->addGlobalCostmapBehavior();
+  ASSERT_NE(server->globalCollisionChecker(), nullptr);
+  EXPECT_TRUE(server->globalCollisionChecker()->getUseSupercover());
 
   server->cleanup();
   server->shutdown();
