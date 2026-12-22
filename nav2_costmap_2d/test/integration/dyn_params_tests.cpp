@@ -12,8 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <chrono>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -180,6 +182,8 @@ TEST(DynParamTestNode, testUseSupercoverAtConfigure)
   EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), costmap_layers);
   EXPECT_GT(costmap_layers, 0);
 
+  // Let spin() start: nav2::NodeThread loses an earlier cancel() and join() then hangs
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
   costmap->on_cleanup(rclcpp_lifecycle::State());
   costmap->on_shutdown(rclcpp_lifecycle::State());
 }
