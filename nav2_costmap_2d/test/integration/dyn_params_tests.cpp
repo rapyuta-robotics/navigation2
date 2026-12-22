@@ -36,6 +36,25 @@ public:
   ~DynParamTestNode() {}
 };
 
+// Exposes the costmap executor so a test can wait until its thread spins
+class SpinWaitCostmap : public nav2_costmap_2d::Costmap2DROS
+{
+public:
+  using nav2_costmap_2d::Costmap2DROS::Costmap2DROS;
+
+  bool waitForExecutorSpin(std::chrono::milliseconds timeout)
+  {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (!executor_->is_spinning()) {
+      if (std::chrono::steady_clock::now() > deadline) {
+        return false;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return true;
+  }
+};
+
 // Counts layers using supercover; sets costmap_layers to the total layer count
 int layersUsingSupercover(nav2_costmap_2d::Costmap2DROS & costmap, int & costmap_layers)
 {
@@ -173,8 +192,7 @@ TEST(DynParamTestNode, testUseSupercoverAtConfigure)
   rclcpp::NodeOptions options;
   // Costmap2DROS drops parameter_overrides and keeps only the arguments
   options.arguments({"--ros-args", "-p", "use_supercover:=true"});
-  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>(
-    "supercover_costmap", "/", false, options);
+  auto costmap = std::make_shared<SpinWaitCostmap>("supercover_costmap", "/", false, options);
   costmap->on_configure(rclcpp_lifecycle::State());
 
   EXPECT_TRUE(costmap->getCostmap()->getUseSupercover());
@@ -182,8 +200,8 @@ TEST(DynParamTestNode, testUseSupercoverAtConfigure)
   EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), costmap_layers);
   EXPECT_GT(costmap_layers, 0);
 
-  // Let spin() start: nav2::NodeThread loses an earlier cancel() and join() then hangs
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  // nav2::NodeThread loses a cancel() sent before spin() starts, and join() then hangs
+  ASSERT_TRUE(costmap->waitForExecutorSpin(std::chrono::seconds(5)));
   costmap->on_cleanup(rclcpp_lifecycle::State());
   costmap->on_shutdown(rclcpp_lifecycle::State());
 }
