@@ -129,7 +129,7 @@ public:
   : ObstacleLayerTest(0.1, true) {}
 };
 
-// 240 cells at 2.5 cm (6 m)
+// 6 m map, wide enough for the departed-object scene
 class ObstacleLayerWideBresenhamTest : public ObstacleLayerTest
 {
 public:
@@ -414,8 +414,7 @@ TEST_F(ObstacleLayerTest, testClearDiagonalDistance) {
             20 * 20 - 8);
 }
 
-// Sensor at (0.02, 0.08), point at (0.55, 0.15), 0.1 m cells: the ray crosses cell (2, 1) but not
-// (2, 0); the Bresenham line between the cell centers of (0, 0) and (5, 1) does the opposite.
+// The ray crosses cell (2, 1) but not (2, 0); Bresenham does the opposite.
 static void markAndClearRayCase(std::shared_ptr<nav2_costmap_2d::ObstacleLayer> layer)
 {
   layer->setCost(2, 1, nav2_costmap_2d::LETHAL_OBSTACLE);
@@ -456,10 +455,10 @@ TEST_F(ObstacleLayerExactRaytraceTest, testExactRaytraceRangesAndMarking)
   for (unsigned int x = 0; x < 10; ++x) {
     obstacle_layer_->setCost(x, 0, nav2_costmap_2d::LETHAL_OBSTACLE);
   }
-  // Clears up to 0.52 m from a sensor at x = 0.05, i.e. cells 0..5
+  // 0.52 m from x = 0.05 ends in cell 5
   addObservation(obstacle_layer_, 0.95, 0.05, MAX_Z / 2, 0.05, 0.05, MAX_Z / 2,
     false, true, 0.52, 0.0, 2.0, 0.0);
-  // Mark point in cell (3, 1)
+  // Marks (3, 1); the ray to it also clears (1, 1)
   addObservation(obstacle_layer_, 0.35, 0.15, MAX_Z / 2, 0.05, 0.15, MAX_Z / 2,
     true, true, 2.0, 0.0, 2.0, 0.0);
   obstacle_layer_->setCost(1, 1, nav2_costmap_2d::LETHAL_OBSTACLE);
@@ -475,7 +474,7 @@ TEST_F(ObstacleLayerExactRaytraceTest, testExactRaytraceRangesAndMarking)
   ASSERT_EQ(obstacle_layer_->getCost(3, 1), nav2_costmap_2d::LETHAL_OBSTACLE);
 }
 
-// Checks that in rows y_lo..y_hi only the cells in `free` are cleared; the rest stay lethal.
+// In rows y_lo..y_hi, expects only the cells in `free` to be cleared.
 static void expectClearedCells(
   std::shared_ptr<nav2_costmap_2d::ObstacleLayer> layer, unsigned int y_lo, unsigned int y_hi,
   const std::set<std::pair<unsigned int, unsigned int>> & free)
@@ -498,8 +497,7 @@ TEST_F(ObstacleLayerExactRaytraceTest, testExactRaytraceMinRange)
     obstacle_layer_->setCost(x, 0, nav2_costmap_2d::LETHAL_OBSTACLE);
     obstacle_layer_->setCost(x, 1, nav2_costmap_2d::LETHAL_OBSTACLE);
   }
-  // The ray of markAndClearRayCase, cleared from 0.3 m on. The ray is in (3, 1) at 0.3 m;
-  // Bresenham starts in (2, 0) and misses (3, 1).
+  // At 0.3 m this ray is in (3, 1); Bresenham starts in (2, 0) and misses (3, 1).
   addObservation(obstacle_layer_, 0.55, 0.15, MAX_Z / 2, 0.02, 0.08, MAX_Z / 2,
     false, true, 2.0, 0.3, 2.0, 0.0);
   update();
@@ -517,8 +515,7 @@ TEST_F(ObstacleLayerExactRaytraceTest, testExactRaytracePointOutsideMap)
       obstacle_layer_->setCost(x, y, nav2_costmap_2d::LETHAL_OBSTACLE);
     }
   }
-  // From (1.05, 0.58) to (3.05, 0.85): the ray leaves the map at x = 2.0, y = 0.71, in (19, 7).
-  // Bresenham misses (11, 6), (12, 6), (17, 6), (18, 6) and (19, 6).
+  // The ray leaves the map in (19, 7). Bresenham misses (11..12, 6) and (17..19, 6).
   addObservation(obstacle_layer_, 3.05, 0.85, MAX_Z / 2, 1.05, 0.58, MAX_Z / 2,
     false, true, 5.0, 0.0, 5.0, 0.0);
   update();
@@ -544,8 +541,7 @@ TEST_F(ObstacleLayerTest, testExactRaytraceDynamicParameter)
   ASSERT_EQ(obstacle_layer_->getCost(2, 0), nav2_costmap_2d::LETHAL_OBSTACLE);
 }
 
-// Fills a 0.25 m disc 4.5 m away at 37 deg, then clears it with 49 beams (31..43 deg, 0.25 deg
-// apart). Returns the lethal cells left.
+// Marks an object, sweeps beams past it as if it had left, and returns the lethal cells left.
 static int objectCellsLeft(std::shared_ptr<nav2_costmap_2d::ObstacleLayer> layer, double res)
 {
   const double sx = 0.11, sy = 0.113, deg = M_PI / 180.0;
