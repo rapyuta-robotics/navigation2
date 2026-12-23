@@ -558,7 +558,8 @@ protected:
   // *INDENT-ON*
 
 private:
-  // Last member, so the members above keep their offsets
+  // Still changes the size of Costmap2D and every layer derived from it:
+  // rebuild all of them together
   std::atomic<bool> use_supercover_{false};
 };
 }  // namespace nav2_costmap_2d
