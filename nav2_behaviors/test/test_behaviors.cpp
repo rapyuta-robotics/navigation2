@@ -408,7 +408,7 @@ TEST_F(BehaviorTest, testingDeactivateWithoutMotion)
   EXPECT_EQ(velocities_.back(), 0.0);
 }
 
-// No built-in behavior uses the global costmap
+// Fake behavior: no built-in one uses the global costmap
 class GlobalCostmapBehavior : public nav2_core::Behavior
 {
 public:

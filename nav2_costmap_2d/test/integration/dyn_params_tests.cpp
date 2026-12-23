@@ -55,7 +55,7 @@ public:
   }
 };
 
-// Counts layers using supercover; sets costmap_layers to the total layer count
+// Returns how many CostmapLayers use supercover; costmap_layers gets how many there are
 int layersUsingSupercover(nav2_costmap_2d::Costmap2DROS & costmap, int & costmap_layers)
 {
   int enabled = 0;
@@ -206,7 +206,7 @@ TEST(DynParamTestNode, testUseSupercoverAtConfigure)
   costmap->on_shutdown(rclcpp_lifecycle::State());
 }
 
-// Checks a copy if `supercover` differs, leaving the costmap's flag untouched
+// Robot footprint cost with or without supercover, leaving the costmap's flag unchanged
 double combinedFootprintCost(nav2_costmap_2d::Costmap2DROS & costmap, bool supercover)
 {
   nav2_costmap_2d::Costmap2D * master = costmap.getCostmap();
@@ -277,7 +277,7 @@ TEST(DynParamTestNode, testUseSupercoverWaitsForUpdate)
   ASSERT_TRUE(waitUntil([&]() {return master_cost() == nav2_costmap_2d::LETHAL_OBSTACLE;}));
   const double lethal = nav2_costmap_2d::LETHAL_OBSTACLE;
   EXPECT_LT(combinedFootprintCost(*costmap, false), lethal);
-  // Supercover checks on Bresenham clearing would collide at the robot's own pose
+  // So enabling before the next update would report a collision at the robot's own pose
   EXPECT_EQ(combinedFootprintCost(*costmap, true), lethal);
 
   costmap->pause();
@@ -297,7 +297,7 @@ TEST(DynParamTestNode, testUseSupercoverWaitsForUpdate)
   EXPECT_FALSE(costmap->getCostmap()->getUseSupercover());
   costmap->resume();
 
-  // on_activate() returns only after the first update
+  // No waitUntil() needed below: on_activate() returns only after the first update
   costmap->on_deactivate(rclcpp_lifecycle::State());
   ASSERT_TRUE(costmap->set_parameter(rclcpp::Parameter("use_supercover", true)).successful);
   EXPECT_EQ(layersUsingSupercover(*costmap, costmap_layers), 0);

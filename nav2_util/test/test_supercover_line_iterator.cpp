@@ -32,7 +32,7 @@ static std::vector<Cell> cellsOf(int x0, int y0, int x1, int y1)
   return cells;
 }
 
-// Length of the line inside the cell square grown by margin
+// Fraction of the line inside the cell grown by margin; negative if it misses
 static double overlap(int x0, int y0, int x1, int y1, int cx, int cy, double margin)
 {
   double t_min = 0.0;

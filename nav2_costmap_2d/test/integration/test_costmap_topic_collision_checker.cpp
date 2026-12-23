@@ -377,7 +377,7 @@ TEST_F(TestNode, SupercoverCatchesTheLethalCellAnEdgeClips)
       p.y = y;
       return p;
     };
-  // At (4.25, 4.25), cell edge (6,3)-(3,5) clips lethal (4,5), which Bresenham skips
+  // At (4.25, 4.25), the edge from cell (6,3) to (3,5) clips lethal (4,5); Bresenham skips it
   collision_checker_->setFootprintPolygon({point(-1.0, -1.0), point(2.0, -1.0), point(-1.0, 1.0)});
   ASSERT_TRUE(collision_checker_->testPose(4.25, 4.25, 0.0));
   collision_checker_->setUseSupercover(true);

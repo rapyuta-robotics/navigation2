@@ -87,7 +87,7 @@ public:
     if (error_ > dd_major) {
       minor += minor_step;
       error_ -= dd_major;
-      // The cell before the minor step, the cell before the major step, or both at a corner
+      // Add the clipped cell before the minor or major step, or both at an exact corner
       if (error_ + error_prev_ <= dd_major) {
         pushMajorMinor(major, minor - minor_step);
       }

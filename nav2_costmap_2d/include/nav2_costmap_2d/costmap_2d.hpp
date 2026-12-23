@@ -558,8 +558,7 @@ protected:
   // *INDENT-ON*
 
 private:
-  // Still changes the size of Costmap2D and every layer derived from it:
-  // rebuild all of them together
+  // Grows Costmap2D and every layer derived from it: rebuild them all together
   std::atomic<bool> use_supercover_{false};
 };
 }  // namespace nav2_costmap_2d

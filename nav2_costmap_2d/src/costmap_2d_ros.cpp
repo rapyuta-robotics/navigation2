@@ -302,7 +302,7 @@ Costmap2DROS::on_activate(const rclcpp_lifecycle::State & /*state*/)
     layer_pub->on_activate();
   }
 
-  // No callback runs while inactive; start() runs the first update
+  // Pick up changes made while inactive, when no parameter callback runs
   use_supercover_ = get_parameter("use_supercover").as_bool();
   applyUseSupercover(true);
 
@@ -395,7 +395,7 @@ Costmap2DROS::applyUseSupercover(bool wait_for_update)
       }
     }
   }
-  // The combined costmap holds Bresenham clearing until the next updateMap(), so wait to enable it
+  // The combined costmap was cleared with Bresenham, so enable only after updateMap() redoes it
   Costmap2D * master = layered_costmap_->getCostmap();
   std::lock_guard<Costmap2D::mutex_t> lock(*master->getMutex());
   if (use_supercover_ && wait_for_update && !master->getUseSupercover()) {

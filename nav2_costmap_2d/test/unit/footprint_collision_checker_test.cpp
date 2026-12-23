@@ -456,7 +456,6 @@ TEST(collision_footprint, test_supercover_footprint_clearing)
   }
 }
 
-// Supercover does not over-report a lethal cell the edge never touches
 TEST(collision_footprint, test_supercover_untouched_cell_stays_free)
 {
   auto costmap = std::make_shared<nav2_costmap_2d::Costmap2D>(10, 10, 1.0, 0, 0, 0);
