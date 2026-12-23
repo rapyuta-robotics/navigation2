@@ -488,7 +488,8 @@ TEST_F(TestNode, testDynParamsSetVoxel)
     rclcpp::Parameter("voxel_layer.min_obstacle_height", 0.5),
     rclcpp::Parameter("voxel_layer.max_obstacle_height", 4.0),
     rclcpp::Parameter("voxel_layer.footprint_clearing_enabled", false),
-    rclcpp::Parameter("voxel_layer.enabled", false)
+    rclcpp::Parameter("voxel_layer.enabled", false),
+    rclcpp::Parameter("voxel_layer.exact_raytrace", true)
   });
 
   rclcpp::spin_until_future_complete(
@@ -505,6 +506,8 @@ TEST_F(TestNode, testDynParamsSetVoxel)
   EXPECT_EQ(costmap->get_parameter("voxel_layer.max_obstacle_height").as_double(), 4.0);
   EXPECT_EQ(costmap->get_parameter("voxel_layer.footprint_clearing_enabled").as_bool(), false);
   EXPECT_EQ(costmap->get_parameter("voxel_layer.enabled").as_bool(), false);
+  // Accepted with a warning, but not used
+  EXPECT_EQ(costmap->get_parameter("voxel_layer.exact_raytrace").as_bool(), true);
 
   // Try setting publish_voxel_map, should be rejected
   results = parameter_client->set_parameters_atomically(

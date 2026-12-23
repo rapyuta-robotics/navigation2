@@ -17,7 +17,9 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <set>
 #include <string>
+#include <utility>
 
 #include "nav2_costmap_2d/cost_values.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
@@ -473,25 +475,36 @@ TEST_F(ObstacleLayerExactRaytraceTest, testExactRaytraceRangesAndMarking)
   ASSERT_EQ(obstacle_layer_->getCost(3, 1), nav2_costmap_2d::LETHAL_OBSTACLE);
 }
 
+// Checks that in rows y_lo..y_hi only the cells in `free` are cleared; the rest stay lethal.
+static void expectClearedCells(
+  std::shared_ptr<nav2_costmap_2d::ObstacleLayer> layer, unsigned int y_lo, unsigned int y_hi,
+  const std::set<std::pair<unsigned int, unsigned int>> & free)
+{
+  for (unsigned int y = y_lo; y <= y_hi; ++y) {
+    for (unsigned int x = 0; x < layer->getSizeInCellsX(); ++x) {
+      const unsigned char cost = free.count({x, y}) ?
+        nav2_costmap_2d::FREE_SPACE : nav2_costmap_2d::LETHAL_OBSTACLE;
+      EXPECT_EQ(layer->getCost(x, y), cost) << "cell " << x << ", " << y;
+    }
+  }
+}
+
 /**
  * Test that exact_raytrace starts clearing at raytrace_min_range
  */
 TEST_F(ObstacleLayerExactRaytraceTest, testExactRaytraceMinRange)
 {
-  for (unsigned int x = 0; x < 10; ++x) {
+  for (unsigned int x = 0; x < 20; ++x) {
     obstacle_layer_->setCost(x, 0, nav2_costmap_2d::LETHAL_OBSTACLE);
+    obstacle_layer_->setCost(x, 1, nav2_costmap_2d::LETHAL_OBSTACLE);
   }
-  // Clears cells 3..9 (0.3 m from the sensor at x = 0.05)
-  addObservation(obstacle_layer_, 0.95, 0.05, MAX_Z / 2, 0.05, 0.05, MAX_Z / 2,
+  // The ray of markAndClearRayCase, cleared from 0.3 m on. The ray is in (3, 1) at 0.3 m;
+  // Bresenham starts in (2, 0) and misses (3, 1).
+  addObservation(obstacle_layer_, 0.55, 0.15, MAX_Z / 2, 0.02, 0.08, MAX_Z / 2,
     false, true, 2.0, 0.3, 2.0, 0.0);
   update();
 
-  for (unsigned int x = 0; x < 3; ++x) {
-    ASSERT_EQ(obstacle_layer_->getCost(x, 0), nav2_costmap_2d::LETHAL_OBSTACLE) << "x " << x;
-  }
-  for (unsigned int x = 3; x < 10; ++x) {
-    ASSERT_EQ(obstacle_layer_->getCost(x, 0), nav2_costmap_2d::FREE_SPACE) << "x " << x;
-  }
+  expectClearedCells(obstacle_layer_, 0, 1, {{3, 1}, {4, 1}, {5, 1}});
 }
 
 /**
@@ -500,23 +513,20 @@ TEST_F(ObstacleLayerExactRaytraceTest, testExactRaytraceMinRange)
 TEST_F(ObstacleLayerExactRaytraceTest, testExactRaytracePointOutsideMap)
 {
   for (unsigned int x = 0; x < 20; ++x) {
-    obstacle_layer_->setCost(x, 5, nav2_costmap_2d::LETHAL_OBSTACLE);
-    obstacle_layer_->setCost(x, 6, nav2_costmap_2d::LETHAL_OBSTACLE);
+    for (unsigned int y = 5; y <= 7; ++y) {
+      obstacle_layer_->setCost(x, y, nav2_costmap_2d::LETHAL_OBSTACLE);
+    }
   }
-  // From (1.05, 0.55) to (3.05, 0.65): the ray leaves the map at x = 2.0, y = 0.6
-  addObservation(obstacle_layer_, 3.05, 0.65, MAX_Z / 2, 1.05, 0.55, MAX_Z / 2,
+  // From (1.05, 0.58) to (3.05, 0.85): the ray leaves the map at x = 2.0, y = 0.71, in (19, 7).
+  // Bresenham misses (11, 6), (12, 6), (17, 6), (18, 6) and (19, 6).
+  addObservation(obstacle_layer_, 3.05, 0.85, MAX_Z / 2, 1.05, 0.58, MAX_Z / 2,
     false, true, 5.0, 0.0, 5.0, 0.0);
   update();
 
-  for (unsigned int x = 10; x < 20; ++x) {
-    ASSERT_EQ(obstacle_layer_->getCost(x, 5), nav2_costmap_2d::FREE_SPACE) << "x " << x;
-  }
-  for (unsigned int x = 0; x < 10; ++x) {
-    ASSERT_EQ(obstacle_layer_->getCost(x, 5), nav2_costmap_2d::LETHAL_OBSTACLE) << "x " << x;
-  }
-  for (unsigned int x = 0; x < 20; ++x) {
-    ASSERT_EQ(obstacle_layer_->getCost(x, 6), nav2_costmap_2d::LETHAL_OBSTACLE) << "x " << x;
-  }
+  expectClearedCells(
+    obstacle_layer_, 5, 7,
+    {{10, 5}, {11, 5}, {11, 6}, {12, 6}, {13, 6}, {14, 6}, {15, 6}, {16, 6}, {17, 6}, {18, 6},
+      {19, 6}, {19, 7}});
 }
 
 /**

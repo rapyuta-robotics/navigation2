@@ -25,8 +25,9 @@ visits every cell the real ray crosses (`nav2_util::raytraceCells`, an Amanatide
 Notes:
 
 - `VoxelLayer` does not support it: it logs a warning and keeps its own raytrace.
-- `raytrace_max_range` is applied exactly. The Bresenham path rounds the range up to whole cells,
-  so it can clear one or two cells further.
+- `raytrace_max_range` is applied exactly. The Bresenham path rounds the range up to whole cells.
+  With a `raytrace_min_range` above zero it also clears past the max range, to about
+  min + max * (D - min) / D for a point D away (min 10, max 60 cells, point at 200: cell 67).
 - A ray through an exact cell corner steps diagonally, without the two cells it only touches.
 
 ## Test cases

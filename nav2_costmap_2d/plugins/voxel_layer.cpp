@@ -595,6 +595,10 @@ VoxelLayer::updateParametersCallback(
         setCurrent(false);
       } else if (param_name == name_ + "." + "footprint_clearing_enabled") {
         footprint_clearing_enabled_ = parameter.as_bool();
+      } else if (param_name == name_ + "." + "exact_raytrace" && parameter.as_bool()) {
+        RCLCPP_WARN(
+          logger_, "%s: exact_raytrace is not supported by VoxelLayer and is ignored",
+          name_.c_str());
       }
 
     } else if (param_type == ParameterType::PARAMETER_INTEGER) {

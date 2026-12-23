@@ -53,7 +53,8 @@ std::set<Cell> bresenhamCells(unsigned int x0, unsigned int y0, unsigned int x1,
   return cells;
 }
 
-// True if the segment crosses the open interior of the unit cell (x, y) (Liang-Barsky clip)
+// True if the segment crosses the open interior of the unit cell (x, y), not just touches it
+// (Liang-Barsky clip)
 bool segmentCrossesCell(double x0, double y0, double x1, double y1, unsigned int x, unsigned int y)
 {
   double t0 = 0.0, t1 = 1.0;
@@ -70,7 +71,7 @@ bool segmentCrossesCell(double x0, double y0, double x1, double y1, unsigned int
     t0 = std::max(t0, ta);
     t1 = std::min(t1, tb);
   }
-  return t1 - t0 > -1e-9;
+  return t1 - t0 > 1e-9;
 }
 
 }  // namespace
