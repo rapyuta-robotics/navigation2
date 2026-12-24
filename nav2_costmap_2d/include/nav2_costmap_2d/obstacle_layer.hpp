@@ -231,6 +231,8 @@ protected:
 
   std::vector<geometry_msgs::msg::Point> transformed_footprint_;
   bool footprint_clearing_enabled_;
+  /// Clear every cell the ray crosses, not a Bresenham line. Ignored by VoxelLayer.
+  bool exact_raytrace_{false};
   /**
    * @brief Clear costmap layer info below the robot's footprint
    */
