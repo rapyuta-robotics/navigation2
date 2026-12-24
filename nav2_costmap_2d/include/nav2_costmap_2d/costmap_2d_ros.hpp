@@ -397,7 +397,14 @@ protected:
    * @brief Get parameters for node
    */
   void getParameters();
+  /**
+   * @brief Apply use_supercover_ to the layers and the combined costmap
+   * @param wait_for_update If true, enable it on the combined costmap only after the next update
+   */
+  void applyUseSupercover(bool wait_for_update);
   bool always_send_full_costmap_{false};
+  bool use_supercover_{false};
+  std::atomic<bool> supercover_pending_{false};
   std::string footprint_;
   float footprint_padding_{0};
   std::string footprint_padding_type_{"per_axis"};  ///< "per_axis" or "polygon_buffer"

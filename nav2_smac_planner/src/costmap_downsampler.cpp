@@ -91,6 +91,8 @@ nav2_costmap_2d::Costmap2D * CostmapDownsampler::downsample(
     resizeCostmap();
   }
 
+  _downsampled_costmap->setUseSupercover(_costmap->getUseSupercover());
+
   // Assign costs
   for (unsigned int i = 0; i < _downsampled_size_x; ++i) {
     for (unsigned int j = 0; j < _downsampled_size_y; ++j) {

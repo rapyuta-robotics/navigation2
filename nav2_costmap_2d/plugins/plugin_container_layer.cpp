@@ -94,6 +94,11 @@ void PluginContainerLayer::updateCosts(
   for (vector<std::shared_ptr<Layer>>::iterator plugin = plugins_.begin(); plugin != plugins_.end();
     ++plugin)
   {
+    // Costmap2DROS sets use_supercover on top-level layers only, so pass it down here
+    auto costmap_layer = std::dynamic_pointer_cast<CostmapLayer>(*plugin);
+    if (costmap_layer) {
+      costmap_layer->setUseSupercover(getUseSupercover());
+    }
     (*plugin)->updateCosts(*this, min_i, min_j, max_i, max_j);
   }
 

@@ -212,6 +212,8 @@ void Controller::configureCollisionChecker(
     node, footprint_topic, *tf2_buffer_, base_frame_, transform_tolerance);
   collision_checker_ = std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
     *costmap_sub_, *footprint_sub_, node->get_name());
+  collision_checker_->setUseSupercover(
+    node->declare_or_get_parameter("controller.use_supercover", false));
 }
 
 rcl_interfaces::msg::SetParametersResult Controller::validateParameterUpdatesCallback(

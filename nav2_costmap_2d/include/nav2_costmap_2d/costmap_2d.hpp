@@ -42,6 +42,7 @@
 #include <stdio.h>
 #include <limits.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -312,6 +313,24 @@ public:
   }
 
   /**
+   * @brief Set whether FootprintCollisionChecker traces edges with supercover (default false)
+   * @param use_supercover If true, check every cell an edge touches, not only the Bresenham cells
+   */
+  void setUseSupercover(bool use_supercover)
+  {
+    use_supercover_ = use_supercover;
+  }
+
+  /**
+   * @brief Get whether supercover footprint edge tracing is enabled
+   * @return True if enabled
+   */
+  bool getUseSupercover() const
+  {
+    return use_supercover_;
+  }
+
+  /**
    * @brief  Sets the cost of a convex polygon to a desired value
    * @param polygon The polygon to perform the operation on
    * @param cost_value The value to set costs to
@@ -357,6 +376,17 @@ public:
     std::vector<MapLocation> & polygon_cells);
 
   /**
+   * @brief  Get the map cells that make up the outline of a polygon
+   * @param polygon The polygon in map coordinates to rasterize
+   * @param polygon_cells Will be set to the cells contained in the outline of the polygon
+   * @param supercover If true, include every cell an edge touches, not only Bresenham cells
+   */
+  void polygonOutlineCells(
+    const std::vector<MapLocation> & polygon,
+    std::vector<MapLocation> & polygon_cells,
+    bool supercover);
+
+  /**
    * @brief  Get the map cells that fill a convex polygon
    * @param polygon The polygon in map coordinates to rasterize
    * @param polygon_cells Will be set to the cells that fill the polygon
@@ -364,6 +394,17 @@ public:
   void convexFillCells(
     const std::vector<MapLocation> & polygon,
     std::vector<MapLocation> & polygon_cells);
+
+  /**
+   * @brief  Get the map cells that fill a convex polygon
+   * @param polygon The polygon in map coordinates to rasterize
+   * @param polygon_cells Will be set to the cells that fill the polygon
+   * @param supercover If true, trace the outline with supercover, not only Bresenham cells
+   */
+  void convexFillCells(
+    const std::vector<MapLocation> & polygon,
+    std::vector<MapLocation> & polygon_cells,
+    bool supercover);
 
   /**
    * @brief  Move the origin of the costmap to a new location.... keeping data when it can
@@ -515,6 +556,10 @@ protected:
     std::vector<MapLocation> & cells_;
   };
   // *INDENT-ON*
+
+private:
+  // Grows Costmap2D and every layer derived from it: rebuild them all together
+  std::atomic<bool> use_supercover_{false};
 };
 }  // namespace nav2_costmap_2d
 

@@ -19,6 +19,7 @@
 
 #include <string>
 #include <vector>
+#include <atomic>
 #include <memory>
 #include <algorithm>
 
@@ -84,6 +85,24 @@ public:
     const geometry_msgs::msg::Pose & pose,
     bool fetch_costmap_and_footprint = true);
 
+  /**
+   * @brief Set supercover edge tracing; the costmap topic does not carry this setting
+   * @param use_supercover Check every cell a footprint edge touches
+   */
+  void setUseSupercover(bool use_supercover)
+  {
+    use_supercover_ = use_supercover;
+  }
+
+  /**
+   * @brief Get whether supercover edge tracing is enabled
+   * @return True if every cell a footprint edge touches is checked
+   */
+  bool getUseSupercover() const
+  {
+    return use_supercover_;
+  }
+
 protected:
   /**
    * @brief Get a footprint at a set pose
@@ -104,6 +123,7 @@ protected:
   rclcpp::Clock::SharedPtr clock_;
   Footprint footprint_;
   std::string footprint_string_;
+  std::atomic<bool> use_supercover_{false};
 };
 
 }  // namespace nav2_costmap_2d

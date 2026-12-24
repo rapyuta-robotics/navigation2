@@ -24,12 +24,14 @@
 
 #include "geometry_msgs/msg/twist_stamped.hpp"
 #include "gtest/gtest.h"
+#include "lifecycle_msgs/msg/state.hpp"
 #include "rclcpp/executors.hpp"
 #include "rclcpp/future_return_code.hpp"
 #include "rclcpp/node_options.hpp"
 #include "rclcpp/utilities.hpp"
 
 #include "rclcpp_action/rclcpp_action.hpp"
+#include "nav2_behaviors/behavior_server.hpp"
 #include "nav2_behaviors/timed_behavior.hpp"
 #include "nav2_msgs/action/dummy_behavior.hpp"
 #include "nav2_ros_common/subscription.hpp"
@@ -404,6 +406,65 @@ TEST_F(BehaviorTest, testingDeactivateWithoutMotion)
   deactivateRunningBehavior();
   ASSERT_TRUE(waitFor([this] {return !velocities_.empty();}, 100ms));
   EXPECT_EQ(velocities_.back(), 0.0);
+}
+
+// Fake behavior: no built-in one uses the global costmap
+class GlobalCostmapBehavior : public nav2_core::Behavior
+{
+public:
+  void configure(
+    const nav2::LifecycleNode::WeakPtr &, const std::string &, nav2::TransformBuffer::SharedPtr,
+    std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker>,
+    std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker>) override {}
+  void cleanup() override {}
+  void activate() override {}
+  void deactivate() override {}
+  nav2_core::CostmapInfoType getResourceInfo() override
+  {
+    return nav2_core::CostmapInfoType::BOTH;
+  }
+};
+
+class SupercoverBehaviorServer : public behavior_server::BehaviorServer
+{
+public:
+  using behavior_server::BehaviorServer::BehaviorServer;
+
+  void addGlobalCostmapBehavior()
+  {
+    behaviors_.push_back(
+      pluginlib::UniquePtr<nav2_core::Behavior>(
+        new GlobalCostmapBehavior, [](nav2_core::Behavior * behavior) {delete behavior;}));
+    setupResourcesForBehaviorPlugins();
+  }
+
+  std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> localCollisionChecker()
+  {
+    return local_collision_checker_;
+  }
+
+  std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> globalCollisionChecker()
+  {
+    return global_collision_checker_;
+  }
+};
+
+TEST(BehaviorServerTest, testingUseSupercoverReachesCollisionChecker)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"use_supercover", true}});
+  auto server = std::make_shared<SupercoverBehaviorServer>(options);
+  ASSERT_EQ(server->configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+
+  ASSERT_NE(server->localCollisionChecker(), nullptr);
+  EXPECT_TRUE(server->localCollisionChecker()->getUseSupercover());
+
+  server->addGlobalCostmapBehavior();
+  ASSERT_NE(server->globalCollisionChecker(), nullptr);
+  EXPECT_TRUE(server->globalCollisionChecker()->getUseSupercover());
+
+  server->cleanup();
+  server->shutdown();
 }
 
 int main(int argc, char ** argv)

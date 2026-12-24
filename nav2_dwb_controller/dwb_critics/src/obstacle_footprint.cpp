@@ -39,6 +39,7 @@
 #include "dwb_core/exceptions.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "nav2_costmap_2d/cost_values.hpp"
+#include "nav2_util/supercover_line_iterator.hpp"
 
 PLUGINLIB_EXPORT_CLASS(dwb_critics::ObstacleFootprintCritic, dwb_core::TrajectoryCritic)
 
@@ -134,10 +135,19 @@ double ObstacleFootprintCritic::scorePose(
 
 double ObstacleFootprintCritic::lineCost(int x0, int x1, int y0, int y1)
 {
+  if (costmap_->getUseSupercover()) {
+    return maxPointCost<nav2_util::SupercoverLineIterator>(x0, x1, y0, y1);
+  }
+  return maxPointCost<LineIterator>(x0, x1, y0, y1);
+}
+
+template<typename LineIteratorT>
+double ObstacleFootprintCritic::maxPointCost(int x0, int x1, int y0, int y1)
+{
   double line_cost = 0.0;
   double point_cost = -1.0;
 
-  for (LineIterator line(x0, y0, x1, y1); line.isValid(); line.advance()) {
+  for (LineIteratorT line(x0, y0, x1, y1); line.isValid(); line.advance()) {
     point_cost = pointCost(line.getX(), line.getY());   // Score the current point
 
     if (line_cost < point_cost) {

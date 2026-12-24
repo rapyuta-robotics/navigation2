@@ -47,6 +47,7 @@
 #include <vector>
 #include <utility>
 
+#include "nav2_costmap_2d/costmap_layer.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "nav2_util/execution_timer.hpp"
 #include "nav2_ros_common/node_utils.hpp"
@@ -192,6 +193,7 @@ Costmap2DROS::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
     RCLCPP_INFO(get_logger(), "Initialized costmap filter \"%s\"", filter_names_[i].c_str());
   }
+  applyUseSupercover(false);
 
   // Create the publishers and subscribers
   if (subscribe_to_stamped_footprint_) {
@@ -300,6 +302,10 @@ Costmap2DROS::on_activate(const rclcpp_lifecycle::State & /*state*/)
     layer_pub->on_activate();
   }
 
+  // Pick up changes made while inactive, when no parameter callback runs
+  use_supercover_ = get_parameter("use_supercover").as_bool();
+  applyUseSupercover(true);
+
   // Create a thread to handle updating the map
   stopped_ = true;  // to active plugins
   stop_updates_ = false;
@@ -379,6 +385,28 @@ Costmap2DROS::on_shutdown(const rclcpp_lifecycle::State &)
 }
 
 void
+Costmap2DROS::applyUseSupercover(bool wait_for_update)
+{
+  for (auto * layers : {layered_costmap_->getPlugins(), layered_costmap_->getFilters()}) {
+    for (auto & layer : *layers) {
+      auto costmap_layer = std::dynamic_pointer_cast<CostmapLayer>(layer);
+      if (costmap_layer) {
+        costmap_layer->setUseSupercover(use_supercover_);
+      }
+    }
+  }
+  // The combined costmap was cleared with Bresenham, so enable only after updateMap() redoes it
+  Costmap2D * master = layered_costmap_->getCostmap();
+  std::lock_guard<Costmap2D::mutex_t> lock(*master->getMutex());
+  if (use_supercover_ && wait_for_update && !master->getUseSupercover()) {
+    supercover_pending_ = true;
+  } else {
+    supercover_pending_ = false;
+    master->setUseSupercover(use_supercover_);
+  }
+}
+
+void
 Costmap2DROS::getParameters()
 {
   RCLCPP_DEBUG(get_logger(), " getParameters");
@@ -387,6 +415,7 @@ Costmap2DROS::getParameters()
   always_send_full_costmap_ = declare_or_get_parameter(
     "always_send_full_costmap", false);
   map_vis_z_ = declare_or_get_parameter("map_vis_z", 0.0);
+  use_supercover_ = declare_or_get_parameter("use_supercover", false);
   footprint_padding_ = declare_or_get_parameter("footprint_padding", 0.01f);
   rcl_interfaces::msg::ParameterDescriptor padding_type_descriptor;
   padding_type_descriptor.read_only = true;
@@ -650,6 +679,10 @@ Costmap2DROS::updateMap()
       const double & y = pose.pose.position.y;
       const double yaw = tf2::getYaw(pose.pose.orientation);
       layered_costmap_->updateMap(x, y, yaw);
+      if (supercover_pending_.exchange(false)) {
+        std::lock_guard<Costmap2D::mutex_t> lock(*layered_costmap_->getCostmap()->getMutex());
+        layered_costmap_->getCostmap()->setUseSupercover(true);
+      }
 
       auto footprint = std::make_unique<geometry_msgs::msg::PolygonStamped>();
       footprint->header = pose.header;
@@ -911,6 +944,11 @@ Costmap2DROS::updateParametersCallback(const std::vector<rclcpp::Parameter> & pa
       } else if (param_name == "origin_y") {
         resize_map = true;
         origin_y_ = parameter.as_double();
+      }
+    } else if (param_type == ParameterType::PARAMETER_BOOL) {
+      if (param_name == "use_supercover") {
+        use_supercover_ = parameter.as_bool();
+        applyUseSupercover(true);
       }
     } else if (param_type == ParameterType::PARAMETER_INTEGER) {
       if (param_name == "width") {

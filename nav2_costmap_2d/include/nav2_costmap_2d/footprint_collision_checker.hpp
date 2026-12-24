@@ -81,6 +81,10 @@ public:
 
 protected:
   CostmapT costmap_;
+
+private:
+  template<typename LineIteratorT>
+  double lineCostWith(int x0, int x1, int y0, int y1) const;
 };
 
 }  // namespace nav2_costmap_2d

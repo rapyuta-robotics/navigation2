@@ -81,6 +81,7 @@ SmootherServer::on_configure(const rclcpp_lifecycle::State & state)
   collision_checker_ =
     std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
     *costmap_sub_, *footprint_sub_, this->get_name());
+  collision_checker_->setUseSupercover(declare_or_get_parameter("use_supercover", false));
 
   if (!loadSmootherPlugins()) {
     on_cleanup(state);

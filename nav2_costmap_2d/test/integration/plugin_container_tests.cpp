@@ -191,6 +191,35 @@ TEST_F(TestNode, testObstacleLayers) {
   ASSERT_EQ(countValues(*costmap, nav2_costmap_2d::LETHAL_OBSTACLE), 2);
 }
 
+TEST_F(TestNode, testUseSupercoverReachesNestedLayers) {
+  nav2::TransformBuffer tf(node_->get_clock());
+
+  nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
+  layers.resizeMap(10, 10, 1, 0, 0);
+
+  std::shared_ptr<nav2_costmap_2d::PluginContainerLayer> outer = nullptr;
+  addPluginContainerLayer(layers, tf, node_, outer, "outer");
+
+  auto inner = std::make_shared<nav2_costmap_2d::PluginContainerLayer>();
+  outer->addPlugin(inner, "outer.inner");
+
+  auto olayer = std::make_shared<nav2_costmap_2d::ObstacleLayer>();
+  inner->addPlugin(olayer, "outer.inner.obstacles");
+
+  // Set the top layer only, like Costmap2DROS. The observations make updateCosts() run.
+  outer->setUseSupercover(true);
+  addObservation(olayer, 5.0, 5.0);
+  layers.updateMap(0, 0, 0);
+  EXPECT_TRUE(inner->getUseSupercover());
+  EXPECT_TRUE(olayer->getUseSupercover());
+
+  outer->setUseSupercover(false);
+  addObservation(olayer, 5.0, 5.0);
+  layers.updateMap(0, 0, 0);
+  EXPECT_FALSE(inner->getUseSupercover());
+  EXPECT_FALSE(olayer->getUseSupercover());
+}
+
 TEST_F(TestNode, testObstacleAndStaticLayers) {
   nav2::TransformBuffer tf(node_->get_clock());
 

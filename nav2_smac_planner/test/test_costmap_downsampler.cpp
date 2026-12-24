@@ -58,6 +58,19 @@ TEST(CostmapDownsampler, costmap_downsample_test)
   downsampler.resizeCostmap();
 }
 
+TEST(CostmapDownsampler, keeps_use_supercover)
+{
+  nav2::LifecycleNode::SharedPtr node = std::make_shared<nav2::LifecycleNode>(
+    "CostmapDownsamplerSupercoverTest");
+  nav2_smac_planner::CostmapDownsampler downsampler;
+  nav2_costmap_2d::Costmap2D costmap(10, 10, 0.05, 0.0, 0.0, 0);
+  downsampler.on_configure(node, "map", "unused_topic", &costmap, 2);
+
+  EXPECT_FALSE(downsampler.downsample(2)->getUseSupercover());
+  costmap.setUseSupercover(true);
+  EXPECT_TRUE(downsampler.downsample(2)->getUseSupercover());
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
