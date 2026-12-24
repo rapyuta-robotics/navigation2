@@ -19,8 +19,17 @@ local_costmap:
 
 By default, clearing snaps the sensor origin and each point to cell centers and clears the
 Bresenham line between them. That line can miss cells the real ray crosses, so an obstacle that
-has left can stay in the costmap while the robot stands still. With `exact_raytrace`, clearing
-visits every cell the real ray crosses (`nav2_util::raytraceCells`, an Amanatides-Woo traversal).
+has left can stay in the costmap while the robot stands still.
+
+With `exact_raytrace`:
+
+- Laser scans: clearing fills the wedge between each pair of neighboring beams
+  (`nav2_util::raytraceWedge`). It clears the cells whose center is in the wedge, so there are no
+  gaps where beams are more than a cell apart. The wedge ends at the shorter beam, 0.71 cells before
+  its end point, so it doesn't clear the cells that beams grazing a wall end in.
+- Beams without a neighbor on both sides (first, last, next to a dropped point) and point clouds
+  that don't come from a laser scan: clearing visits every cell the real ray crosses
+  (`nav2_util::raytraceCells`, an Amanatides-Woo traversal).
 
 Notes:
 
@@ -28,6 +37,8 @@ Notes:
 - `raytrace_max_range` is applied exactly. The Bresenham path rounds the range up to whole cells.
   With a `raytrace_min_range` above zero it also clears past the max range, to about
   min + max * (D - min) / D for a point D away (min 10, max 60 cells, point at 200: cell 67).
+- Noisy cells marked less than 0.71 cells in front of a wall stay until a line clears them, so walls
+  can look slightly thicker.
 - A ray through an exact cell corner steps diagonally, without the two cells it only touches.
 
 ## Test cases
@@ -71,3 +82,11 @@ The cells in each picture come from the `nav2_util` raytrace functions.
 cells, an object 4.5 m away that leaves, cleared by 49 rays 0.25 degrees apart.
 
 ![Object that left](exact_raytrace_case6_object_left.png)
+
+### 7. Laser scans
+
+- `testExactRaytraceClearsBetweenScanBeams`: beams 0.5 degrees apart, up to 4.4 cm at 5 m, clear
+  every 2.5 cm cell between them.
+- `testExactRaytraceKeepsCellsBehindMissingBeams`: the gap that dropped beams leave isn't cleared.
+- `testExactRaytraceKeepsGrazedWall`: beams that graze a wall don't clear the cells they end in.
+- `RaytraceWedge` in `nav2_util`: the visited cells match the geometry of the wedge.

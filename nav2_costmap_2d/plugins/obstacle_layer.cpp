@@ -47,6 +47,7 @@
 #include "sensor_msgs/point_cloud2_iterator.hpp"
 #include "nav2_util/raytrace_cells_2d.hpp"
 #include "nav2_util/raytrace_line_2d.hpp"
+#include "nav2_util/raytrace_wedge_2d.hpp"
 #include "nav2_costmap_2d/costmap_math.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/interface_factories.hpp"
@@ -715,6 +716,68 @@ ObstacleLayer::getClearingObservations(
   return current;
 }
 
+namespace
+{
+
+/**
+ * @brief Clear the wedge between each pair of neighboring beams of a projected laser scan
+ *
+ * A wedge ends at the shorter of its two beams, before any cell that can hold the end point.
+ * @return For each point, whether the wedges on both sides of it were cleared. Empty if the cloud
+ * has no beam index, so it doesn't come from a laser scan.
+ */
+template<class ActionType>
+std::vector<bool> clearBetweenBeams(
+  ActionType at, const sensor_msgs::msg::PointCloud2 & cloud, double ox, double oy,
+  double origin_x, double origin_y, double resolution, unsigned int size_x, unsigned int size_y,
+  double max_range, double min_range)
+{
+  // laser_geometry stores the beam index in this field
+  const bool has_index = std::any_of(
+    cloud.fields.begin(), cloud.fields.end(), [](const auto & field) {
+      return field.name == "index" && field.datatype == sensor_msgs::msg::PointField::INT32;
+    });
+  if (!has_index) {
+    return {};
+  }
+  // Half a cell diagonal: a cell with its center further than this from a point can't hold it
+  constexpr double kEndMargin = 0.7072;
+  // Beams further apart than about 8 degrees are not neighbors, whatever their index
+  constexpr double kMinCosine = 0.99;
+
+  const size_t size = static_cast<size_t>(cloud.width) * cloud.height;
+  std::vector<bool> covered(size, false);
+  sensor_msgs::PointCloud2ConstIterator<float> iter_x(cloud, "x");
+  sensor_msgs::PointCloud2ConstIterator<float> iter_y(cloud, "y");
+  sensor_msgs::PointCloud2ConstIterator<int32_t> iter_index(cloud, "index");
+  double prev_ux = 0.0, prev_uy = 0.0, prev_range = 0.0;
+  int64_t prev_index = 0;
+  bool prev_cleared = false;
+  for (size_t i = 0; i < size; ++i, ++iter_x, ++iter_y, ++iter_index) {
+    const double dx = *iter_x - ox, dy = *iter_y - oy;
+    const double range = std::hypot(dx, dy);
+    const double ux = dx / range, uy = dy / range;
+    const int64_t index = *iter_index;
+    bool cleared = false;
+    if (i > 0 && index == prev_index + 1 && ux * prev_ux + uy * prev_uy > kMinCosine) {
+      const double end = std::min(range, prev_range) / resolution - kEndMargin;
+      nav2_util::raytraceWedge(
+        at, (ox - origin_x) / resolution, (oy - origin_y) / resolution, prev_ux, prev_uy, ux, uy,
+        size_x, size_y, std::min(end, max_range / resolution), min_range / resolution);
+      cleared = true;
+      covered[i - 1] = prev_cleared;
+    }
+    prev_ux = ux;
+    prev_uy = uy;
+    prev_range = range;
+    prev_index = index;
+    prev_cleared = cleared;
+  }
+  return covered;
+}
+
+}  // namespace
+
 void
 ObstacleLayer::raytraceFreespace(
   const Observation & clearing_observation, double * min_x,
@@ -752,12 +815,20 @@ ObstacleLayer::raytraceFreespace(
     return;
   }
 
+  MarkCell marker(costmap_, FREE_SPACE);
+  std::vector<bool> covered;
+  if (exact_raytrace_) {
+    covered = clearBetweenBeams(
+      marker, cloud, ox, oy, origin_x, origin_y, resolution_, size_x_, size_y_,
+      clearing_observation.raytrace_max_range_, clearing_observation.raytrace_min_range_);
+  }
+
   // for each point in the cloud, we want to trace a line from the origin
   // and clear obstacles along it
   sensor_msgs::PointCloud2ConstIterator<float> iter_x(cloud, "x");
   sensor_msgs::PointCloud2ConstIterator<float> iter_y(cloud, "y");
 
-  for (; iter_x != iter_x.end(); ++iter_x, ++iter_y) {
+  for (size_t i = 0; iter_x != iter_x.end(); ++iter_x, ++iter_y, ++i) {
     double wx = *iter_x;
     double wy = *iter_y;
 
@@ -798,13 +869,15 @@ ObstacleLayer::raytraceFreespace(
       continue;
     }
 
-    MarkCell marker(costmap_, FREE_SPACE);
     if (exact_raytrace_) {
-      nav2_util::raytraceCells(
-        marker, (ox - origin_x) / resolution_, (oy - origin_y) / resolution_,
-        (wx - origin_x) / resolution_, (wy - origin_y) / resolution_, size_x_, size_y_,
-        clearing_observation.raytrace_max_range_ / resolution_,
-        clearing_observation.raytrace_min_range_ / resolution_);
+      // The wedges on both sides of a beam replace its line
+      if (covered.empty() || !covered[i]) {
+        nav2_util::raytraceCells(
+          marker, (ox - origin_x) / resolution_, (oy - origin_y) / resolution_,
+          (wx - origin_x) / resolution_, (wy - origin_y) / resolution_, size_x_, size_y_,
+          clearing_observation.raytrace_max_range_ / resolution_,
+          clearing_observation.raytrace_min_range_ / resolution_);
+      }
     } else {
       unsigned int cell_raytrace_max_range = cellDistance(clearing_observation.raytrace_max_range_);
       unsigned int cell_raytrace_min_range = cellDistance(clearing_observation.raytrace_min_range_);
