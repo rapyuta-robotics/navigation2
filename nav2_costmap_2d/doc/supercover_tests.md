@@ -18,8 +18,9 @@ global_costmap:
 Every footprint check on this costmap then traces each footprint edge with supercover: every
 `FootprintCollisionChecker`, the DWB `ObstacleFootprint` critic, and checks on a layer's own
 costmap (for example `IsPathValid` with `layer_name`). Footprint clearing in the obstacle, voxel
-and static layers clears the same cells, so the robot's own pose does not collide with cells it
-did not clear. No plugin change is needed. The scope is the whole costmap:
+and static layers, including those inside a `PluginContainerLayer`, clears the same cells, so the
+robot's own pose does not collide with cells it did not clear. No plugin change is needed. The
+scope is the whole costmap:
 
 - `global_costmap`: the planners (for example Smac Hybrid-A* and Lattice) and `IsPathValid`.
 - `local_costmap`: the controllers and their critics (for example RPP, MPPI, Graceful and DWB).
