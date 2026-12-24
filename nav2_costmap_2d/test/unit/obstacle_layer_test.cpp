@@ -14,8 +14,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <set>
 #include <string>
@@ -23,11 +25,14 @@
 #include <utility>
 #include <vector>
 
+#include "laser_geometry/laser_geometry.hpp"
 #include "nav2_costmap_2d/cost_values.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "nav2_costmap_2d/obstacle_layer.hpp"
 #include "../testing_helper.hpp"
 #include "nav2_ros_common/tf2_factories.hpp"
+#include "sensor_msgs/msg/laser_scan.hpp"
+#include "sensor_msgs/point_cloud2_iterator.hpp"
 
 
 class TestLifecycleNode : public nav2::LifecycleNode
@@ -579,6 +584,123 @@ TEST_F(ObstacleLayerWideBresenhamTest, testBresenhamLeavesObjectCells)
 TEST_F(ObstacleLayerWideExactRaytraceTest, testExactRaytraceClearsObjectCells)
 {
   ASSERT_EQ(objectCellsLeft(obstacle_layer_, 0.025), 0);
+}
+
+constexpr double SCAN_X = 0.11, SCAN_Y = 0.113;
+
+// Adds a clearing-only scan that starts at angle_min, projected like the layer does it.
+static void addScan(
+  std::shared_ptr<nav2_costmap_2d::ObstacleLayer> layer, double angle_min, double angle_step,
+  const std::vector<float> & ranges)
+{
+  sensor_msgs::msg::LaserScan scan;
+  scan.angle_min = angle_min;
+  scan.angle_increment = angle_step;
+  scan.angle_max = angle_min + angle_step * (ranges.size() - 1);
+  scan.range_max = 30.0;
+  scan.ranges = ranges;
+  sensor_msgs::msg::PointCloud2 cloud;
+  laser_geometry::LaserProjection().projectLaser(scan, cloud);
+  sensor_msgs::PointCloud2Iterator<float> iter_x(cloud, "x"), iter_y(cloud, "y");
+  for (; iter_x != iter_x.end(); ++iter_x, ++iter_y) {
+    *iter_x += SCAN_X;
+    *iter_y += SCAN_Y;
+  }
+  geometry_msgs::msg::Point origin;
+  origin.x = SCAN_X;
+  origin.y = SCAN_Y;
+  origin.z = MAX_Z / 2;
+  nav2_costmap_2d::Observation obs(origin, cloud, 5.5, 0.0, 5.5, 0.0);
+  layer->addStaticObservation(std::move(obs), false, true);
+}
+
+static void fillLethal(std::shared_ptr<nav2_costmap_2d::ObstacleLayer> layer)
+{
+  for (unsigned int y = 0; y < layer->getSizeInCellsY(); ++y) {
+    for (unsigned int x = 0; x < layer->getSizeInCellsX(); ++x) {
+      layer->setCost(x, y, nav2_costmap_2d::LETHAL_OBSTACLE);
+    }
+  }
+}
+
+static void updateLayer(std::shared_ptr<nav2_costmap_2d::ObstacleLayer> layer)
+{
+  double min_x, min_y, max_x, max_y;
+  layer->updateBounds(0.0, 0.0, 0.0, &min_x, &min_y, &max_x, &max_y);
+}
+
+// Lethal cells left with their center 3.5 to 5 m away, at least 1 degree inside the given angles
+static int cellsLeftInSector(
+  std::shared_ptr<nav2_costmap_2d::ObstacleLayer> layer, double res, double from, double to)
+{
+  const double margin = M_PI / 180.0;
+  int left = 0;
+  for (unsigned int y = 0; y < layer->getSizeInCellsY(); ++y) {
+    for (unsigned int x = 0; x < layer->getSizeInCellsX(); ++x) {
+      const double dx = (x + 0.5) * res - SCAN_X, dy = (y + 0.5) * res - SCAN_Y;
+      const double dist = std::hypot(dx, dy), angle = std::atan2(dy, dx);
+      const bool inside = std::fabs(dist - 4.25) < 0.75 &&
+        std::fabs(angle - (from + to) / 2) < (to - from) / 2 - margin;
+      left += inside && layer->getCost(x, y) == nav2_costmap_2d::LETHAL_OBSTACLE;
+    }
+  }
+  return left;
+}
+
+/**
+ * Test that exact_raytrace clears between scan beams that are more than a cell apart
+ */
+TEST_F(ObstacleLayerWideExactRaytraceTest, testExactRaytraceClearsBetweenScanBeams)
+{
+  // 0.5 degree steps: 3.9 cm between beams at 4.5 m, with 2.5 cm cells
+  const double step = 0.5 * M_PI / 180.0;
+  fillLethal(obstacle_layer_);
+  addScan(obstacle_layer_, 0.3, step, std::vector<float>(80, 5.4));
+  updateLayer(obstacle_layer_);
+
+  ASSERT_EQ(cellsLeftInSector(obstacle_layer_, 0.025, 0.3, 0.3 + 79 * step), 0);
+}
+
+/**
+ * Test that exact_raytrace doesn't clear between beams with a missing beam between them
+ */
+TEST_F(ObstacleLayerWideExactRaytraceTest, testExactRaytraceKeepsCellsBehindMissingBeams)
+{
+  const double step = 0.5 * M_PI / 180.0;
+  std::vector<float> ranges(80, 5.4);
+  std::fill(ranges.begin() + 35, ranges.begin() + 45, std::numeric_limits<float>::quiet_NaN());
+  fillLethal(obstacle_layer_);
+  addScan(obstacle_layer_, 0.3, step, ranges);
+  updateLayer(obstacle_layer_);
+
+  ASSERT_EQ(cellsLeftInSector(obstacle_layer_, 0.025, 0.3, 0.3 + 34 * step), 0);
+  ASSERT_EQ(cellsLeftInSector(obstacle_layer_, 0.025, 0.3 + 45 * step, 0.3 + 79 * step), 0);
+  ASSERT_GT(cellsLeftInSector(obstacle_layer_, 0.025, 0.3 + 34 * step, 0.3 + 45 * step), 100);
+}
+
+/**
+ * Test that exact_raytrace doesn't clear the wall cells that neighboring beams graze
+ */
+TEST_F(ObstacleLayerWideExactRaytraceTest, testExactRaytraceKeepsGrazedWall)
+{
+  // Wall along y = 1.01 m, seen from 0.9 m aside at a shallow angle
+  const double step = 0.25 * M_PI / 180.0, wall_y = 1.01;
+  std::vector<float> ranges;
+  for (int i = 0; i < 100; ++i) {
+    ranges.push_back((wall_y - SCAN_Y) / std::sin(0.2 + i * step));
+  }
+  fillLethal(obstacle_layer_);
+  addScan(obstacle_layer_, 0.2, step, ranges);
+  updateLayer(obstacle_layer_);
+
+  // The first and last beam have a neighbor on one side only, so their lines clear wall cells
+  const unsigned int row = static_cast<unsigned int>(wall_y / 0.025);
+  for (int i = 2; i < 98; ++i) {
+    const double x = SCAN_X + ranges[i] * std::cos(0.2 + i * step);
+    ASSERT_EQ(
+      obstacle_layer_->getCost(static_cast<unsigned int>(x / 0.025), row),
+      nav2_costmap_2d::LETHAL_OBSTACLE) << "beam " << i;
+  }
 }
 
 int main(int argc, char ** argv)

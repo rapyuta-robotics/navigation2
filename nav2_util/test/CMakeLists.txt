@@ -6,6 +6,9 @@ target_link_libraries(test_execution_timer ${library_name})
 nav2_add_gtest(test_raytrace_cells_2d test_raytrace_cells_2d.cpp)
 target_link_libraries(test_raytrace_cells_2d ${library_name})
 
+nav2_add_gtest(test_raytrace_wedge_2d test_raytrace_wedge_2d.cpp)
+target_link_libraries(test_raytrace_wedge_2d ${library_name})
+
 nav2_add_gtest(test_string_utils test_string_utils.cpp)
 target_link_libraries(test_string_utils ${library_name})
 
