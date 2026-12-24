@@ -39,6 +39,7 @@
 #define NAV2_COSTMAP_2D__OBSTACLE_LAYER_HPP_
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -247,6 +248,9 @@ protected:
 
   /// @brief Used to project laser scans into point clouds
   laser_geometry::LaserProjection projector_;
+  /// @brief Guards projector_, whose cached angles are rebuilt by every projection: the message filters call the
+  /// laser scan callbacks from the executor and from the TF listener thread
+  std::mutex projector_mutex_;
   /// @brief Used for the observation message filters
   #if RCLCPP_VERSION_GTE(29, 6, 0)
   std::vector<std::shared_ptr<message_filters::SubscriberBase>>
