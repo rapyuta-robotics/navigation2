@@ -33,6 +33,7 @@
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "geometry_msgs/msg/twist_stamped.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
+#include "nav_msgs/msg/odometry.hpp"
 #include "nav2_core/controller_exceptions.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_controller/controller_server.hpp"
@@ -518,6 +519,51 @@ TEST_F(FollowPathTest, RetriedFailurePublishesZeroVelocity)
   EXPECT_EQ(speeds, expected);
 }
 
+TEST_F(FollowPathTest, StaleOdometryStopsTheRobotUntilItIsCurrentAgain)
+{
+  startServer({rclcpp::Parameter("robot_state_timeout", 0.2)});
+
+  auto robot = std::make_shared<rclcpp::Node>("robot", client_node_->get_namespace());
+  auto odom_pub = robot->create_publisher<nav_msgs::msg::Odometry>("odom", rclcpp::QoS(10));
+  std::atomic<bool> odom_alive{true};
+  auto timer = robot->create_wall_timer(
+    std::chrono::milliseconds(10), [&]() {
+      if (odom_alive) {
+        nav_msgs::msg::Odometry odom;
+        odom.header.stamp = robot->now();
+        odom_pub->publish(odom);
+      }
+    });
+  std::atomic<double> speed{-1.0};
+  auto sub = robot->create_subscription<geometry_msgs::msg::TwistStamped>(
+    "cmd_vel", rclcpp::QoS(100),
+    [&](const geometry_msgs::msg::TwistStamped & msg) {speed = msg.twist.linear.x;});
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(robot);
+  executor.add_node(server_->get_node_base_interface());
+  std::thread spinner([&executor]() {executor.spin();});
+
+  controller_a_->script({}, false);
+  auto goal_handle = sendGoal("A");
+  EXPECT_NE(goal_handle, nullptr);
+  EXPECT_TRUE(waitFor("A.compute", 20));
+
+  odom_alive = false;
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  const auto computed = log_->count("A.compute");
+  EXPECT_EQ(speed, 0.0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  EXPECT_EQ(log_->count("A.compute"), computed);
+
+  odom_alive = true;
+  EXPECT_TRUE(waitFor("A.compute", computed + 10));
+  controller_a_->script({});
+  EXPECT_EQ(result(goal_handle).code, ResultCode::SUCCEEDED);
+
+  executor.cancel();
+  spinner.join();
+}
+
 /// Number of occurrences of an event before the first occurrence of another one
 int64_t countBefore(
   const std::vector<std::string> & events, const std::string & event, const std::string & until)
@@ -711,6 +757,7 @@ TEST(ControllerServerTest, test_dynamic_parameters)
       rclcpp::Parameter("min_theta_velocity_threshold", 100.0),
       rclcpp::Parameter("failure_tolerance", 5.0),
       rclcpp::Parameter("search_window", 10.0),
+      rclcpp::Parameter("robot_state_timeout", 0.5),
       rclcpp::Parameter("retry_all_failures", true),
       rclcpp::Parameter("max_retries", 3)});
 
@@ -723,6 +770,7 @@ TEST(ControllerServerTest, test_dynamic_parameters)
   EXPECT_EQ(params_->min_theta_velocity_threshold, 100.0);
   EXPECT_EQ(params_->failure_tolerance, 5.0);
   EXPECT_EQ(params_->search_window, 10.0);
+  EXPECT_EQ(params_->robot_state_timeout, 0.5);
   EXPECT_TRUE(params_->retry_all_failures);
   EXPECT_EQ(params_->max_retries, 3);
 

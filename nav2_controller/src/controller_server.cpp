@@ -527,6 +527,17 @@ void ControllerServer::computeControl()
 
       updateGlobalPath();
 
+      if (!isRobotStateCurrent()) {
+        publishZeroVelocity();
+        last_valid_cmd_time_ = now();
+        geometry_msgs::msg::PoseStamped pose;
+        if (getRobotPose(pose)) {
+          checkProgress(pose);
+        }
+        loop_rate.sleep();
+        continue;
+      }
+
       // Refresh the transformed plan and goal together so they share a single map->odom snapshot
       transformedPlanAndGoal();
 
@@ -660,6 +671,45 @@ void ControllerServer::transformedPlanAndGoal()
   }
 }
 
+bool ControllerServer::isRobotStateCurrent()
+{
+  if (params_->robot_state_timeout <= 0.0) {
+    return true;
+  }
+
+  geometry_msgs::msg::PoseStamped pose;
+  if (!getRobotPose(pose)) {
+    throw nav2_core::ControllerTFError("Failed to obtain robot pose");
+  }
+
+  const rclcpp::Time current_time = now();
+  // A pose made only of static transforms has no stamp
+  const rclcpp::Time pose_time(pose.header.stamp);
+  const double pose_age =
+    pose_time.nanoseconds() == 0 ? 0.0 : (current_time - pose_time).seconds();
+  const double odom_age =
+    (current_time - rclcpp::Time(odom_sub_->getTwistStamped().header.stamp)).seconds();
+  if (pose_age <= params_->robot_state_timeout && odom_age <= params_->robot_state_timeout) {
+    return true;
+  }
+
+  RCLCPP_WARN_THROTTLE(
+    get_logger(), *get_clock(), 1000,
+    "Stopping the robot: its pose is %.2f s and its odometry %.2f s old "
+    "(robot_state_timeout: %.2f s)",
+    pose_age, odom_age, params_->robot_state_timeout);
+  return false;
+}
+
+void ControllerServer::checkProgress(geometry_msgs::msg::PoseStamped & pose)
+{
+  if (!current_progress_checker_.empty() &&
+    !progress_checkers_[current_progress_checker_]->check(pose))
+  {
+    throw nav2_core::FailedToMakeProgress("Failed to make progress");
+  }
+}
+
 void ControllerServer::computeAndPublishVelocity()
 {
   geometry_msgs::msg::PoseStamped pose;
@@ -668,11 +718,7 @@ void ControllerServer::computeAndPublishVelocity()
     throw nav2_core::ControllerTFError("Failed to obtain robot pose");
   }
 
-  if (!current_progress_checker_.empty()) {
-    if (!progress_checkers_[current_progress_checker_]->check(pose)) {
-      throw nav2_core::FailedToMakeProgress("Failed to make progress");
-    }
-  }
+  checkProgress(pose);
 
   geometry_msgs::msg::Twist twist = getThresholdedTwist(odom_sub_->getTwist());
 
