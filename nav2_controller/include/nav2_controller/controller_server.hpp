@@ -221,6 +221,18 @@ protected:
    */
   double waitForCostmap();
   /**
+   * @brief Checks the age of the robot pose and of the odometry against robot_state_timeout
+   * @return true if both are recent enough to control the robot, or if the check is disabled
+   * @throw nav2_core::ControllerTFError if the robot pose cannot be obtained
+   */
+  bool isRobotStateCurrent();
+  /**
+   * @brief Runs the current progress checker, if any
+   * @param pose Current pose of the robot
+   * @throw nav2_core::FailedToMakeProgress if the robot does not make progress
+   */
+  void checkProgress(geometry_msgs::msg::PoseStamped & pose);
+  /**
    * @brief Checks if goal is reached
    * @return true or false
    */

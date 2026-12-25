@@ -50,6 +50,8 @@ struct Parameters
   rclcpp::Duration costmap_update_timeout{0, 0};
   std::string odom_topic;
   double odom_duration;
+  /// Age of the robot pose or odometry (s) above which the robot is stopped (0 = not checked)
+  double robot_state_timeout;
   double search_window;
   std::vector<std::string> progress_checker_ids;
   std::vector<std::string> progress_checker_types;
